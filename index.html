@@ -292,7 +292,7 @@ function refresh() {
   $('power').firstElementChild.textContent = powerOn ? 'Encendido' : 'Apagado';
   $('mode').textContent = editing ? 'Editando el mensaje ' + editing : 'Mensaje nuevo';
   $('fresh').hidden = !editing; $('leave').hidden = !live; $('backup').hidden = !saved.length;
-  $('newPass').hidden = !live; $('del').hidden = !editing || !live || !!picking; $('several').hidden = !ready || saved.length < 2;
+  $('newPass').hidden = !live; $('del').hidden = !saved.some((m) => m.id === editing) || !live || !!picking; $('several').hidden = !ready || saved.length < 2;
   $('several').textContent = picking ? 'Cancelar' : 'Alternar varios';
   for (const id of ['leave', 'passBtn', 'fresh', 'newPass', 'del', 'several']) $(id).disabled = !!busy;
   $('savedBox').hidden = !ready && !saved.length;
@@ -464,7 +464,7 @@ async function readAll() {
     if (!r) throw new Error('No pude leer todos los mensajes del letrero. Acércate y vuelve a intentarlo.');
     const m = RSB.parseMessage(r);
     if (!m || !m.text) { if (++gaps === 3) break; continue; }
-    gaps = 0; found.push(m);
+    gaps = 0; found.push({ ...m, id });
   }
   const p = await exchange(RSB.readPlaylist(pass, 1));
   saved = found; playlist1 = p ? RSB.parsePlaylist(p) : null; readDone = true;
@@ -488,6 +488,26 @@ async function setPower(on) {
   if (!await command(RSB.setPower(pass, on))) throw new Error('El letrero no confirmó la orden.');
   powerOn = on;
 }
+/** Saves and reads back. The sign may need a moment, so it reads up to 3 times and saves once more if needed. */
+async function saveAndCheck(id, f) {
+  let why = '';
+  for (const label of ['Enviando...', 'Guardando otra vez...']) {
+    step(label);
+    if (!await command(RSB.sendMessage(pass, { id, ...f }))) { why = 'El letrero no confirmó el mensaje. Acércate y vuelve a intentarlo.'; continue; }
+    step('Comprobando...');
+    for (const pause of [0, 400, 1200]) {
+      await sleep(pause);
+      const r = await exchange(RSB.readMessage(pass, id));
+      let m = null, partial = false; try { m = r && RSB.parseMessage(r); } catch { partial = true; }
+      if (m && m.text === f.text) return { ...m, id };
+      why = !r || partial ? 'El letrero no respondió bien al comprobar el mensaje. Acércate y vuelve a intentarlo.'
+        : !m || !m.text ? 'El letrero no guardó el mensaje: la posición ' + id + ' sigue vacía. Quizá no le queda espacio. Borra un mensaje y vuelve a intentarlo.'
+        : 'El letrero guardó otra cosa: "' + m.text + '". Vuelve a intentarlo.';
+      log('  comprobación: ' + why);
+    }
+  }
+  throw new Error(why);
+}
 async function send() {
   const f = form();
   if (!readDone) await readAll();                     // needed to know which position is free
@@ -496,7 +516,7 @@ async function send() {
     const free = freeId(); if (free > 99) throw new Error('El letrero está lleno. Borra un mensaje guardado o edítalo.');
     const r = await exchange(RSB.readMessage(pass, free)); if (!r) throw new Error('El letrero no respondió. Acércate y vuelve a intentarlo.');
     const there = RSB.parseMessage(r);
-    if (there && there.text) saved = saved.concat(there).sort((a, b) => a.id - b.id); else id = free;
+    if (there && there.text) saved = saved.concat({ ...there, id: free }).sort((a, b) => a.id - b.id); else id = free;
   }
   const keep = inRotation(), old = saved.find((m) => m.id === id);
   const same = old && sameAs(old, f);
@@ -505,12 +525,9 @@ async function send() {
   } else if (!keep && !await okToShow()) return;
   step('Enviando...');
   if (!same) {
-    if (!await command(RSB.sendMessage(pass, { id, ...f }))) throw new Error('El letrero no confirmó el mensaje. Vuelve a intentarlo.');
-    step('Comprobando...');
-    const r = await exchange(RSB.readMessage(pass, id)), back = r && RSB.parseMessage(r);
-    if (!back || back.text !== f.text) { readDone = false; throw new Error('No pude comprobar que el mensaje se guardó bien. Vuelve a intentarlo.'); }
-    saved = saved.filter((m) => m.id !== id).concat(back).sort((a, b) => a.id - b.id);
-    mine.add(id); editing = id;
+    mine.add(id); editing = id; readDone = false;     // if this fails, trying again uses the same position
+    const back = await saveAndCheck(id, f);
+    saved = saved.filter((m) => m.id !== id).concat(back).sort((a, b) => a.id - b.id); readDone = true;
   }
   await show(keep ? rotation() : [id]);
   notice(keep ? 'Listo. El letrero sigue alternando con el cambio.' : 'Listo. Ya está en el letrero.', 'ok');
