@@ -267,7 +267,7 @@ const choose = (name, value) => { document.querySelector(`[name=${name}][value="
 const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
 let pass = /^\d{3}$/.test(store.get('letrero-clave')) ? store.get('letrero-clave') : '000';
-let device = null, ch = null, inbox = [], waiter = null, slow = false, busy = '';
+let device = null, ch = null, inbox = [], waiter = null, late = false, slow = false, busy = '';
 let saved = [], playlist1 = null, readDone = false, powerOn = true;
 let editing = null, showing = [];           // message being edited; messages this app put on the sign
 let picking = null;                         // ids chosen to rotate, in order, while choosing them
@@ -333,7 +333,7 @@ function row(m) {
   return li;
 }
 function edit(m) {
-  picking = null; editing = m.id; $('text').value = m.text; choose('color', colorOf(m)); choose('effect', EFFECTS[m.effect] || 'left');
+  picking = null; editing = m.id; $('text').value = m.damaged ? '' : m.text; choose('color', colorOf(m)); choose('effect', EFFECTS[m.effect] || 'left');
   choose('speed', m.fast ? '1' : '0'); $('delay').value = $('delayOut').textContent = Math.min(7, Math.max(1, m.delay));
   notice(); changed(); scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
@@ -379,18 +379,45 @@ function onData(e) {
   const v = e.target.value, part = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
   log('< ' + hex(part));
   inbox.push(...part);
-  if (inbox[inbox.length - 1] === RSB.END && waiter) { const w = waiter; waiter = null; w(Uint8Array.from(inbox)); inbox = []; }
+  if (waiter) waiter();
 }
 // The original app takes any reply longer than one byte as a yes, except when reading data.
 async function command(bytes) {
   const full = await exchange(bytes);
   return full || (inbox.length > 1 ? Uint8Array.from(inbox) : null);
 }
+/** Does b answer this request? The sign can send a late or extra reply, or a message cut short. */
+function answers(bytes, b, strict) {
+  if (b[b.length - 1] !== RSB.END) return false;
+  const cmd = bytes[5], head = b[0] === 0x55 && b[1] === 0x55;
+  if (cmd === RSB.CMD.READ_MSG) {
+    if (b[5] === RSB.CMD.SEND_MSG && b[6] === RSB.END) return b.length === 7;
+    const whole = b.length >= 13 && b.length >= 13 + 2 * b[7];
+    return strict ? whole && b[6] === bytes[6] : whole || (head && b[5] === RSB.CMD.SEND_MSG && b.length > 8);
+  }
+  if (cmd === RSB.CMD.READ_PLAYLIST) return strict ? b[5] === cmd && b.length >= 19 : head && b[5] !== RSB.CMD.SEND_MSG;
+  if (cmd === RSB.CMD.GET_POWER) return strict ? b[5] === cmd && b.length > 8 : b.length > 1;
+  return true;
+}
+function findReply(bytes, strict) {
+  for (let i = 0; i < inbox.length; i++) if (i === 0 || inbox[i - 1] === RSB.END) { const b = inbox.slice(i); if (answers(bytes, b, strict)) return Uint8Array.from(b); }
+  return null;
+}
 async function exchange(bytes) {
+  if (late) {                                         // let the overdue reply arrive, so it is not taken for this one
+    let n; do { n = inbox.length; await sleep(600); } while (inbox.length !== n);
+    late = false;
+  }
   const size = slow ? 1 : 20, gap = slow ? 20 : 60;
   inbox = [];
-  let timer;
-  const reply = new Promise((resolve) => { waiter = resolve; });
+  let timer, quiet;
+  const reply = new Promise((resolve) => {
+    waiter = () => {
+      clearTimeout(quiet);
+      const r = findReply(bytes, true); if (r) return resolve(r);
+      quiet = setTimeout(() => { const p = findReply(bytes, false); if (p) resolve(p); }, 600);   // nothing more is coming
+    };
+  });
   log('> ' + hex(bytes));
   for (let i = 0; i < bytes.length; i += size) {
     if (!ch) throw new Error('Se perdió la conexión con el letrero.');
@@ -400,9 +427,19 @@ async function exchange(bytes) {
   }
   const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(null), REPLY_TIMEOUT); });
   const result = await Promise.race([reply, timeout]);
-  clearTimeout(timer); waiter = null;
+  clearTimeout(timer); clearTimeout(quiet); waiter = null; late = !result;
   if (!result) log('  (sin respuesta completa: ' + hex(inbox) + ')');
   return result;
+}
+/** What a position holds: null = no usable answer, { empty: true }, or a message (damaged = cut short in the sign). */
+async function readAt(id) {
+  const r = await exchange(RSB.readMessage(pass, id));
+  if (!r) return null;
+  try { const m = RSB.parseMessage(r); return m && m.text ? { ...m, id } : { empty: true }; } catch {
+    if (r[5] !== RSB.CMD.SEND_MSG) return null;
+    const n = Math.max(0, Math.floor((r.length - 13) / 2)), part = n ? RSB.parseMessage([...r.slice(0, 7), n, ...r.slice(8)]).text : '', text = 'Dañado: ' + part;
+    return { id, text, part, damaged: true, colors: [...text].map(() => 2), effect: 0, fast: false, delay: 1 };
+  }
 }
 async function run(label, task) {
   if (busy) return;
@@ -410,7 +447,11 @@ async function run(label, task) {
   try { await task(); } catch (e) {
     log('! ' + e.name + ': ' + e.message);
     if (e.name === 'NotFoundError' || /cancel/i.test(e.message)) notice('No elegiste ningún letrero. Si no aparece, revisa que esté encendido y que ningún otro equipo lo esté usando.');
-    else notice(e.message, 'bad');
+    else {
+      notice(e.message, 'bad');
+      const b = document.createElement('button'); b.type = 'button'; b.className = 'link'; b.textContent = 'Copiar registro'; b.onclick = () => $('copy').click();
+      $('notice').append(' ', b);
+    }
   }
   step('');
 }
@@ -446,7 +487,9 @@ async function connect() {
   const p = await exchange(RSB.getPower(pass));
   powerOn = p && p.length > 8 ? p[7] === 1 : true;
   await readAll();
-  notice('Conectado. ' + (valid() ? 'Toca Mostrar en el letrero para enviar tu mensaje.' : 'Escribe tu mensaje.'), 'ok');
+  const hurt = saved.filter((m) => m.damaged);
+  if (hurt.length) notice('Conectado. El mensaje ' + hurt.map((m) => m.id).join(', ') + ' quedó dañado en el letrero. Tócalo para escribirlo de nuevo o borrarlo.', 'bad');
+  else notice('Conectado. ' + (valid() ? 'Toca Mostrar en el letrero para enviar tu mensaje.' : 'Escribe tu mensaje.'), 'ok');
 }
 async function login() {
   for (const mode of [false, true]) {
@@ -459,12 +502,11 @@ async function readAll() {
   const found = []; let gaps = 0; readDone = false;   // a few free positions in a row mean the end
   for (let id = 1; id <= 99; id++) {
     step('Leyendo mensajes... ' + id);
-    const again = () => exchange(RSB.readMessage(pass, id));
-    const r = await again() || await again();
-    if (!r) throw new Error('No pude leer todos los mensajes del letrero. Acércate y vuelve a intentarlo.');
-    const m = RSB.parseMessage(r);
-    if (!m || !m.text) { if (++gaps === 3) break; continue; }
-    gaps = 0; found.push({ ...m, id });
+    let m = null;
+    for (let i = 0; i < 3 && (!m || m.damaged); i++) m = await readAt(id) || m;
+    if (!m) throw new Error('No pude leer todos los mensajes del letrero. Acércate y vuelve a intentarlo.');
+    if (m.empty) { if (++gaps === 3) break; continue; }
+    gaps = 0; found.push(m);
   }
   const p = await exchange(RSB.readPlaylist(pass, 1));
   saved = found; playlist1 = p ? RSB.parsePlaylist(p) : null; readDone = true;
@@ -497,11 +539,11 @@ async function saveAndCheck(id, f) {
     step('Comprobando...');
     for (const pause of [0, 400, 1200]) {
       await sleep(pause);
-      const r = await exchange(RSB.readMessage(pass, id));
-      let m = null, partial = false; try { m = r && RSB.parseMessage(r); } catch { partial = true; }
-      if (m && m.text === f.text) return { ...m, id };
-      why = !r || partial ? 'El letrero no respondió bien al comprobar el mensaje. Acércate y vuelve a intentarlo.'
-        : !m || !m.text ? 'El letrero no guardó el mensaje: la posición ' + id + ' sigue vacía. Quizá no le queda espacio. Borra un mensaje y vuelve a intentarlo.'
+      const m = await readAt(id);
+      if (m && m.text === f.text) return m;
+      why = !m ? 'El letrero no respondió bien al comprobar el mensaje. Acércate y vuelve a intentarlo.'
+        : m.damaged ? 'El mensaje llegó cortado al letrero. Acércate y vuelve a intentarlo.'
+        : m.empty ? 'El letrero no guardó el mensaje: la posición ' + id + ' sigue vacía. Quizá no le queda espacio. Borra un mensaje y vuelve a intentarlo.'
         : 'El letrero guardó otra cosa: "' + m.text + '". Vuelve a intentarlo.';
       log('  comprobación: ' + why);
     }
@@ -514,9 +556,8 @@ async function send() {
   let id = editing;
   while (!id) {                                       // only write where the sign itself says it is empty
     const free = freeId(); if (free > 99) throw new Error('El letrero está lleno. Borra un mensaje guardado o edítalo.');
-    const r = await exchange(RSB.readMessage(pass, free)); if (!r) throw new Error('El letrero no respondió. Acércate y vuelve a intentarlo.');
-    const there = RSB.parseMessage(r);
-    if (there && there.text) saved = saved.concat({ ...there, id: free }).sort((a, b) => a.id - b.id); else id = free;
+    const there = await readAt(free); if (!there) throw new Error('El letrero no respondió. Acércate y vuelve a intentarlo.');
+    if (!there.empty) saved = saved.concat(there).sort((a, b) => a.id - b.id); else id = free;
   }
   const keep = inRotation(), old = saved.find((m) => m.id === id);
   const same = old && sameAs(old, f);
@@ -542,7 +583,7 @@ async function remove() {
   const listed = list && list.ids.includes(m.id);
   if (!await ask({ title: '¿Borrar este mensaje?', body: '"' + m.text + '"\n\nNo se puede deshacer.' + (listed ? ' Está en la lista que muestra el letrero.' : ''), ok: 'Borrar', danger: true })) return;
   // Make sure that position still holds this text: another phone may have changed the sign.
-  const now = await exchange(RSB.readMessage(pass, m.id)), stored = now && RSB.parseMessage(now);
+  const stored = await readAt(m.id) || await readAt(m.id);
   if (!stored || stored.text !== m.text) { await readAll(); throw new Error('Los mensajes del letrero habían cambiado. No borré nada. Revisa la lista y vuelve a intentarlo.'); }
   // Sent once, never repeated: positions move after a deletion, so a repeat could erase another message.
   const answered = await command(RSB.deleteMessage(pass, m.id));
