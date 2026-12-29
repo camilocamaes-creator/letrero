@@ -391,13 +391,14 @@ function answers(bytes, b, strict) {
   if (b[b.length - 1] !== RSB.END) return false;
   const cmd = bytes[5], head = b[0] === 0x55 && b[1] === 0x55;
   if (cmd === RSB.CMD.READ_MSG) {
-    if (b[5] === RSB.CMD.SEND_MSG && b[6] === RSB.END) return b.length === 7;
+    // An empty position answers 0D and nine FF, split in two parts: wait for all of them
+    if (b[5] === RSB.CMD.SEND_MSG && b[6] === RSB.END) return b.length >= (strict ? 15 : 7);
     const whole = b.length >= 13 && b.length >= 13 + 2 * b[7];
-    return strict ? whole && b[6] === bytes[6] : whole || (head && b[5] === RSB.CMD.SEND_MSG && b.length > 8);
+    return strict ? whole && b[6] === bytes[6] : whole || (head && b[5] === RSB.CMD.SEND_MSG && b[6] > 0 && b[6] < 100 && b.length > 9);
   }
-  if (cmd === RSB.CMD.READ_PLAYLIST) return strict ? b[5] === cmd && b.length >= 19 : head && b[5] !== RSB.CMD.SEND_MSG;
-  if (cmd === RSB.CMD.GET_POWER) return strict ? b[5] === cmd && b.length > 8 : b.length > 1;
-  return true;
+  if (cmd === RSB.CMD.READ_PLAYLIST) return strict ? b[5] === cmd + 1 && b.length >= 19 : head && b.length > 6 && b[5] !== RSB.CMD.SEND_MSG;
+  if (cmd === RSB.CMD.GET_POWER) return strict ? b[5] === cmd + 1 && b.length > 8 : b.length > 1;
+  return b.length > 1;
 }
 function findReply(bytes, strict) {
   for (let i = 0; i < inbox.length; i++) if (i === 0 || inbox[i - 1] === RSB.END) { const b = inbox.slice(i); if (answers(bytes, b, strict)) return Uint8Array.from(b); }
