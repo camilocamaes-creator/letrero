@@ -64,6 +64,10 @@
   .c0 { color:var(--red); } .c1 { color:var(--green); } .c2 { color:var(--orange); }
   li.current .msg { box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--ink); }
   .small { min-height:48px; min-width:92px; border:1px solid var(--field); border-radius:10px; background:none; font-size:.92rem; font-weight:600; }
+  .num { flex:none; width:28px; height:28px; border-radius:50%; display:grid; place-items:center; font-size:.9rem; font-weight:700; border:1.5px solid var(--field); }
+  .num.on { background:var(--main); color:var(--on-main); border-color:var(--main); }
+  .danger { color:var(--bad); width:100%; min-height:48px; margin-top:var(--s3); background:none; border:0; font-weight:600; } .danger:disabled { opacity:.5; }
+  .main.stop { background:#b3261e; color:#fff; }
   .now { min-width:92px; text-align:center; font-size:.88rem; font-weight:600; color:var(--ok); }
   .hint { font-size:.9rem; color:var(--mute); margin:0 0 var(--s2); }
   summary { min-height:44px; display:flex; align-items:center; justify-content:space-between; font-weight:600; cursor:pointer; list-style:none; }
@@ -122,10 +126,11 @@
       <label><input type="radio" name="speed" value="0" checked>Lenta</label>
       <label><input type="radio" name="speed" value="1">Rápida</label>
     </div></fieldset>
+    <button class="danger" id="del" hidden>Borrar este mensaje</button>
   </section>
 
   <section id="savedBox" hidden>
-    <div class="head"><h2>Guardados en el letrero</h2></div>
+    <div class="head"><h2>Guardados en el letrero</h2><button class="link" id="several" hidden>Alternar varios</button></div>
     <p class="hint" id="listHint"></p>
     <ul id="list"></ul>
   </section>
@@ -135,6 +140,7 @@
       <label class="name" for="delay">Pausa entre pasadas: <output id="delayOut">1</output></label>
       <input id="delay" type="range" min="1" max="7" value="1">
       <button class="item" id="backup" hidden>Copiar los mensajes guardados</button>
+      <button class="item" id="newPass" hidden>Cambiar la clave del letrero</button>
       <button class="item" id="passBtn">Clave que usa esta app</button>
       <button class="item" id="leave" hidden>Desconectar</button>
       <details id="tech"><summary>Registro técnico</summary><pre id="log"></pre><button class="item" id="copy">Copiar registro</button></details>
@@ -161,7 +167,7 @@
    Every packet: 55 55 p1 p2 p3 CMD ... FF   (p1..p3 = passcode digits as numbers) */
 (function (root) {
   const END = 0xff;
-  const CMD = { SET_POWER: 0x02, GET_POWER: 0x03, READ_MSG: 0x0b, SEND_MSG: 0x0d, SET_PLAYLIST: 0x0e, PLAY_PLAYLIST: 0x0f, READ_PLAYLIST: 0x31 };
+  const CMD = { SET_POWER: 0x02, GET_POWER: 0x03, READ_MSG: 0x0b, SEND_MSG: 0x0d, SET_PLAYLIST: 0x0e, PLAY_PLAYLIST: 0x0f, READ_PLAYLIST: 0x31, CHANGE_PASS: 0xc1, DELETE_MSG: 0xf1 };
   const COLORS = { red: 0, green: 1, orange: 2 };
   const EFFECTS = { left: 0, down: 1, up: 2, blink: 3 };
   const MAX_TEXT = 98;
@@ -208,6 +214,10 @@
   const readPlaylist = (pass, id) => packet(pass, CMD.READ_PLAYLIST, range('La lista', id, 1, 99));
   const playPlaylist = (pass, id) => packet(pass, CMD.PLAY_PLAYLIST, range('La lista', id, 1, 99));
 
+  // The final 1 marks the last deletion of a batch; this page always deletes one at a time.
+  const deleteMessage = (pass, id) => packet(pass, CMD.DELETE_MSG, range('El mensaje', id, 1, 99), 1);
+  const changePass = (pass, next) => packet(pass, CMD.CHANGE_PASS, 0, ...header(next).slice(2));
+
   function sendMessage(pass, { id, text, color = 'red', effect = 'left', fast = false, delay = 1 }) {
     const chars = encodeText(text);
     if (!chars.length) throw new Error('Escribe un mensaje.');
@@ -239,7 +249,7 @@
     return { id: b[6], count: b[7], ids, title: [...b.slice(18, -1)].map(byteToChar).join('') };
   }
 
-  const api = { CMD, END, MAX_TEXT, SPECIAL, unsupported, checkPass, getPower, setPower, readMessage, readPlaylist, playPlaylist, sendMessage, setPlaylist, parseMessage, parsePlaylist };
+  const api = { CMD, END, MAX_TEXT, SPECIAL, unsupported, checkPass, getPower, setPower, readMessage, readPlaylist, playPlaylist, deleteMessage, changePass, sendMessage, setPlaylist, parseMessage, parsePlaylist };
   if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RSB = api;
 })(typeof self !== 'undefined' ? self : this);
 </script>
@@ -259,7 +269,9 @@ const store = { get(k) { try { return localStorage.getItem(k); } catch { return 
 let pass = /^\d{3}$/.test(store.get('letrero-clave')) ? store.get('letrero-clave') : '000';
 let device = null, ch = null, inbox = [], waiter = null, slow = false, busy = '';
 let saved = [], playlist1 = null, readDone = false, powerOn = true;
-let editing = null, showing = null;         // message being edited; message this app put on the sign
+let editing = null, showing = [];           // message being edited; messages this app put on the sign
+let picking = null;                         // ids chosen to rotate, in order, while choosing them
+const MAX_ROTATION = 10;
 const mine = new Set();                     // positions written in this visit: replaced without asking
 
 /* ---------- screen ---------- */
@@ -272,48 +284,64 @@ function notice(text = '', cls = '') {
 function step(text) { busy = text; refresh(); }
 function refresh() {
   const live = !!ch, ready = live && readDone;
+  if (!live || saved.length < 2) picking = null;
   $('status').textContent = live ? 'Conectado' : 'Sin conexión'; $('status').className = live ? 'live' : '';
-  $('go').textContent = busy || (!live ? (device ? 'Reconectar' : 'Conectar al letrero') : 'Mostrar en el letrero');
-  $('go').disabled = !!busy || (live && !valid()); $('go').classList.toggle('busy', !!busy);
+  $('go').textContent = busy || (!live ? (device ? 'Reconectar' : 'Conectar al letrero') : picking ? (picking.length < 2 ? 'Elige al menos 2 mensajes' : 'Alternar ' + picking.length + ' mensajes') : inRotation() ? 'Guardar y seguir alternando' : 'Mostrar en el letrero');
+  $('go').disabled = !!busy || (live && (picking ? picking.length < 2 : !valid())); $('go').classList.toggle('busy', !!busy);
   $('power').hidden = !live; $('power').disabled = !!busy; $('power').setAttribute('aria-checked', powerOn);
   $('power').firstElementChild.textContent = powerOn ? 'Encendido' : 'Apagado';
   $('mode').textContent = editing ? 'Editando el mensaje ' + editing : 'Mensaje nuevo';
   $('fresh').hidden = !editing; $('leave').hidden = !live; $('backup').hidden = !saved.length;
-  $('leave').disabled = $('passBtn').disabled = $('fresh').disabled = !!busy;
+  $('newPass').hidden = !live; $('del').hidden = !editing || !live || !!picking; $('several').hidden = !ready || saved.length < 2;
+  $('several').textContent = picking ? 'Cancelar' : 'Alternar varios';
+  for (const id of ['leave', 'passBtn', 'fresh', 'newPass', 'del', 'several']) $(id).disabled = !!busy;
   $('savedBox').hidden = !ready && !saved.length;
-  $('listHint').textContent = saved.length ? 'Toca un mensaje para editarlo.' : 'Todavía no hay mensajes. El primero que envíes quedará aquí.';
-  $('list').replaceChildren(...saved.map(row));
+  $('listHint').textContent = picking ? 'Toca los mensajes en el orden en que deben salir (máximo ' + MAX_ROTATION + ').' : showing.length > 1 ? 'Alternando ' + showing.length + ' mensajes, en el orden de los números.' : saved.length ? 'Toca un mensaje para editarlo o borrarlo.' : 'Todavía no hay mensajes. El primero que envíes quedará aquí.';
+  $('list').replaceChildren(...saved.map(row)); buildPreview();
 }
 function row(m) {
   const li = document.createElement('li'), b = document.createElement('button');
-  li.className = m.id === editing ? 'current' : '';
-  b.className = 'msg'; b.disabled = !!busy; b.setAttribute('aria-label', 'Editar: ' + m.text);
+  const order = (picking || (showing.length > 1 ? showing : [])).indexOf(m.id) + 1;
+  li.className = m.id === editing && !picking ? 'current' : '';
+  b.className = 'msg'; b.disabled = !!busy; b.setAttribute('aria-label', (picking ? '' : 'Editar: ') + m.text);
+  if (picking || order) { const n = document.createElement('span'); n.className = 'num' + (order ? ' on' : ''); n.textContent = order || ''; n.setAttribute('aria-hidden', 'true'); li.append(n); }
   // One span per run of the same color
   [...m.text].forEach((c, i) => {
     const cls = 'c' + (m.colors[i] % 3), last = b.lastElementChild;
     if (last && last.className === cls) last.textContent += c;
     else { const s = document.createElement('span'); s.className = cls; s.textContent = c; b.append(s); }
   });
-  b.onclick = () => edit(m);
   li.append(b);
-  if (m.id === showing) { const s = document.createElement('span'); s.className = 'now'; s.textContent = 'En pantalla'; li.append(s); }
+  if (picking) {
+    b.setAttribute('aria-pressed', order > 0);
+    b.onclick = () => {
+      if (order) picking = picking.filter((x) => x !== m.id);
+      else if (picking.length < MAX_ROTATION) picking.push(m.id);
+      else return notice('El letrero alterna como máximo ' + MAX_ROTATION + ' mensajes.', 'bad');
+      notice(); refresh(); $('list').children[saved.indexOf(m)].querySelector('.msg').focus({ preventScroll: true });
+    };
+    return li;
+  }
+  b.onclick = () => edit(m);
+  if (showing.length === 1 && showing[0] === m.id) { const s = document.createElement('span'); s.className = 'now'; s.textContent = 'En pantalla'; li.append(s); }
   else {
-    const s = document.createElement('button'); s.className = 'small'; s.textContent = 'Mostrar'; s.disabled = !!busy || !ch;
+    const s = document.createElement('button'); s.className = 'small'; s.textContent = order ? 'Solo este' : 'Mostrar'; s.disabled = !!busy || !ch;
     s.setAttribute('aria-label', 'Mostrar: ' + m.text);
-    s.onclick = () => run('Enviando...', async () => { if (await okToShow(m.id)) { await show(m.id); notice('Listo. El letrero muestra "' + m.text + '".', 'ok'); } });
+    s.onclick = () => run('Enviando...', async () => { if (await okToShow()) { await show([m.id]); notice('Listo. El letrero muestra "' + m.text + '".', 'ok'); } });
     li.append(s);
   }
   return li;
 }
 function edit(m) {
-  editing = m.id; $('text').value = m.text; choose('color', colorOf(m)); choose('effect', EFFECTS[m.effect] || 'left');
+  picking = null; editing = m.id; $('text').value = m.text; choose('color', colorOf(m)); choose('effect', EFFECTS[m.effect] || 'left');
   choose('speed', m.fast ? '1' : '0'); $('delay').value = $('delayOut').textContent = Math.min(7, Math.max(1, m.delay));
   notice(); changed(); scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
 }
 $('fresh').onclick = () => { editing = null; $('text').value = ''; notice(); changed(); $('text').focus(); };
 
 /** Bottom sheet. Resolves to true/false, or to the typed passcode/null when input is given. */
-function ask({ title, body, ok, input = null }) {
+function ask({ title, body, ok, input = null, danger = false }) {
+  $('sheetOk').classList.toggle('stop', danger);
   $('sheetTitle').textContent = title; $('sheetBody').textContent = body; $('sheetOk').textContent = ok;
   $('sheetInput').hidden = input === null; $('sheetInput').required = input !== null; $('sheetInput').value = input || '';
   if (!$('sheet').showModal) return Promise.resolve(input === null ? confirm(title + '\n\n' + body) : prompt(title + '\n\n' + body, input));
@@ -339,7 +367,7 @@ function changed() {
   const bad = RSB.unsupported(neat), n = [...neat].length;
   $('warn').textContent = bad.length ? 'El letrero no puede mostrar ' + bad.join(' ') : n > RSB.MAX_TEXT ? 'Quita ' + (n - RSB.MAX_TEXT) + ' caracteres' : '';
   $('count').textContent = n + ' de ' + RSB.MAX_TEXT;
-  buildPreview(); refresh();
+  refresh();
 }
 $('text').oninput = () => { notice(); changed(); };
 $('text').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('text').blur(); } };
@@ -386,7 +414,7 @@ async function run(label, task) {
   }
   step('');
 }
-function forget() { ch = null; showing = null; }
+function forget() { ch = null; showing = []; }
 function dropped() { forget(); notice('El letrero se desconectó. Acércate y toca Reconectar.', 'bad'); refresh(); }
 function hangUp() { if (device) { device.removeEventListener('gattserverdisconnected', dropped); device.gatt.disconnect(); } forget(); }
 
@@ -428,30 +456,33 @@ async function login() {
   return false;
 }
 async function readAll() {
-  const found = []; readDone = false;
+  const found = []; let gaps = 0; readDone = false;   // a few free positions in a row mean the end
   for (let id = 1; id <= 99; id++) {
     step('Leyendo mensajes... ' + id);
     const again = () => exchange(RSB.readMessage(pass, id));
     const r = await again() || await again();
     if (!r) throw new Error('No pude leer todos los mensajes del letrero. Acércate y vuelve a intentarlo.');
     const m = RSB.parseMessage(r);
-    if (!m || !m.text) break;
-    found.push(m);
+    if (!m || !m.text) { if (++gaps === 3) break; continue; }
+    gaps = 0; found.push(m);
   }
   const p = await exchange(RSB.readPlaylist(pass, 1));
   saved = found; playlist1 = p ? RSB.parsePlaylist(p) : null; readDone = true;
-  if (editing > saved.length) editing = null;
+  if (!saved.some((m) => m.id === editing)) editing = null;
 }
 
 /* ---------- actions ---------- */
-const alternates = (id) => showing === null && playlist1 && playlist1.ids.some((x) => x !== id);
+const rotation = () => (playlist1 && playlist1.ids.length > 1 ? playlist1.ids : []);
+const alternates = () => rotation().length > 0;
+const inRotation = () => editing !== null && rotation().includes(editing);
+const freeId = () => { let id = 1; while (saved.some((m) => m.id === id)) id++; return id; };
 const REST = 'El letrero dejará de alternar los otros mensajes. Seguirán guardados.';
-const okToShow = async (id) => !alternates(id) || ask({ title: '¿Mostrar solo este mensaje?', body: REST, ok: 'Mostrar solo este' });
-async function show(id) {
+const okToShow = async () => !alternates() || ask({ title: '¿Mostrar solo este mensaje?', body: REST, ok: 'Mostrar solo este' });
+async function show(ids, wake = true) {
   const title = (playlist1 && playlist1.title.trim()) || 'LISTA 1';
-  if (!await command(RSB.setPlaylist(pass, 1, title, [id])) || !await command(RSB.playPlaylist(pass, 1))) throw new Error('El mensaje está guardado, pero el letrero no confirmó que lo muestra. Vuelve a intentarlo.');
-  playlist1 = { id: 1, count: 1, ids: [id], title }; showing = id;
-  if (!powerOn) await setPower(true);
+  if (!await command(RSB.setPlaylist(pass, 1, title, ids)) || !await command(RSB.playPlaylist(pass, 1))) throw new Error('El mensaje está guardado, pero el letrero no confirmó que lo muestra. Vuelve a intentarlo.');
+  playlist1 = { id: 1, count: ids.length, ids: [...ids], title }; showing = [...ids];
+  if (wake && !powerOn) await setPower(true);
 }
 async function setPower(on) {
   if (!await command(RSB.setPower(pass, on))) throw new Error('El letrero no confirmó la orden.');
@@ -460,12 +491,18 @@ async function setPower(on) {
 async function send() {
   const f = form();
   if (!readDone) await readAll();                     // needed to know which position is free
-  const id = editing || saved.length + 1, old = saved.find((m) => m.id === id);
-  if (id > 99) throw new Error('El letrero está lleno. Toca un mensaje guardado y edítalo.');
+  let id = editing;
+  while (!id) {                                       // only write where the sign itself says it is empty
+    const free = freeId(); if (free > 99) throw new Error('El letrero está lleno. Borra un mensaje guardado o edítalo.');
+    const r = await exchange(RSB.readMessage(pass, free)); if (!r) throw new Error('El letrero no respondió. Acércate y vuelve a intentarlo.');
+    const there = RSB.parseMessage(r);
+    if (there && there.text) saved = saved.concat(there).sort((a, b) => a.id - b.id); else id = free;
+  }
+  const keep = inRotation(), old = saved.find((m) => m.id === id);
   const same = old && sameAs(old, f);
   if (old && !same && !mine.has(id)) {
-    if (!await ask({ title: '¿Reemplazar este mensaje?', body: 'Ahora dice: "' + old.text + '"' + (alternates(id) ? '\n\n' + REST : ''), ok: 'Reemplazar y mostrar' })) return;
-  } else if (!await okToShow(id)) return;
+    if (!await ask({ title: '¿Reemplazar este mensaje?', body: 'Ahora dice: "' + old.text + '"' + (!keep && alternates() ? '\n\n' + REST : ''), ok: keep ? 'Reemplazar' : 'Reemplazar y mostrar' })) return;
+  } else if (!keep && !await okToShow()) return;
   step('Enviando...');
   if (!same) {
     if (!await command(RSB.sendMessage(pass, { id, ...f }))) throw new Error('El letrero no confirmó el mensaje. Vuelve a intentarlo.');
@@ -475,10 +512,55 @@ async function send() {
     saved = saved.filter((m) => m.id !== id).concat(back).sort((a, b) => a.id - b.id);
     mine.add(id); editing = id;
   }
-  await show(id);
-  notice('Listo. Ya está en el letrero.', 'ok');
+  await show(keep ? rotation() : [id]);
+  notice(keep ? 'Listo. El letrero sigue alternando con el cambio.' : 'Listo. Ya está en el letrero.', 'ok');
 }
-$('go').onclick = () => { $('text').blur(); return ch ? run('Enviando...', send) : run(device ? 'Reconectando...' : 'Conectando...', connect); };
+async function rotate() {
+  const ids = [...picking];
+  await show(ids); picking = null;
+  notice('Listo. El letrero alterna ' + ids.length + ' mensajes.', 'ok');
+}
+async function remove() {
+  const m = saved.find((x) => x.id === editing), before = saved, list = playlist1, onAir = showing;
+  const listed = list && list.ids.includes(m.id);
+  if (!await ask({ title: '¿Borrar este mensaje?', body: '"' + m.text + '"\n\nNo se puede deshacer.' + (listed ? ' Está en la lista que muestra el letrero.' : ''), ok: 'Borrar', danger: true })) return;
+  // Make sure that position still holds this text: another phone may have changed the sign.
+  const now = await exchange(RSB.readMessage(pass, m.id)), stored = now && RSB.parseMessage(now);
+  if (!stored || stored.text !== m.text) { await readAll(); throw new Error('Los mensajes del letrero habían cambiado. No borré nada. Revisa la lista y vuelve a intentarlo.'); }
+  // Sent once, never repeated: positions move after a deletion, so a repeat could erase another message.
+  const answered = await command(RSB.deleteMessage(pass, m.id));
+  step('Comprobando...'); await readAll();
+  const rest = before.filter((x) => x !== m), texts = (a) => JSON.stringify(a.map((x) => x.text));
+  if (texts(saved) !== texts(rest)) {
+    showing = []; mine.clear();
+    throw new Error(texts(saved) === texts(before) ? 'El letrero no borró el mensaje.' + (answered ? '' : ' No respondió a la orden.') : 'El letrero cambió la lista de otra forma. Revisa los mensajes antes de seguir.');
+  }
+  // Follow each message to its new position
+  const moved = new Map(rest.map((x, i) => [x.id, saved[i].id])), follow = (ids) => ids.filter((x) => moved.has(x)).map((x) => moved.get(x));
+  const kept = follow([...mine]); mine.clear(); kept.forEach((x) => mine.add(x));
+  editing = null; $('text').value = ''; showing = follow(onAir); changed();
+  const want = list ? follow(list.ids) : [];
+  if (want.length && (!playlist1 || playlist1.ids.join() !== want.join())) await show(want, false);
+  notice('Mensaje borrado.' + (listed && !want.length && saved.length ? ' Toca Mostrar en otro mensaje para ponerlo en pantalla.' : ''), 'ok');
+}
+async function changePasscode() {
+  const next = await ask({ title: 'Clave nueva del letrero', body: 'Escribe 3 dígitos y anótalos. Si la olvidas, el botón verde presionado 5 segundos la devuelve a 000.', ok: 'Continuar', input: '' });
+  if (next === null) return;
+  const again = await ask({ title: 'Repite la clave nueva', body: 'Para confirmar que está bien escrita.', ok: 'Cambiar la clave', input: '' });
+  if (again === null) return;
+  if (again !== next) throw new Error('Las dos claves no coinciden. No cambié nada.');
+  if (next === pass) return notice('Esa ya es la clave del letrero.');
+  const old = pass;
+  await command(RSB.changePass(old, next));
+  step('Comprobando...');
+  if (await command(RSB.checkPass(next)) && await command(RSB.getPower(next))) { pass = next; store.set('letrero-clave', pass); return notice('Clave cambiada. Úsala también en tus otros equipos.', 'ok'); }
+  if (await command(RSB.checkPass(old))) throw new Error('El letrero no aceptó el cambio. Sigue con la clave anterior.');
+  hangUp(); throw new Error('No pude comprobar la clave. Vuelve a conectar y prueba primero la nueva. Si no funciona, usa el botón verde del letrero.');
+}
+$('several').onclick = () => { picking = picking ? null : rotation().filter((id) => saved.some((m) => m.id === id)); notice(); refresh(); };
+$('del').onclick = () => run('Borrando...', remove);
+$('newPass').onclick = () => run('Cambiando la clave...', changePasscode);
+$('go').onclick = () => { $('text').blur(); return ch ? run('Enviando...', picking ? rotate : send) : run(device ? 'Reconectando...' : 'Conectando...', connect); };
 $('power').onclick = () => run(powerOn ? 'Apagando...' : 'Encendiendo...', () => setPower(!powerOn));
 $('leave').onclick = () => { hangUp(); device = null; notice('Desconectado.'); refresh(); };
 $('passBtn').onclick = async () => {
@@ -495,12 +577,13 @@ const COLS = 80, ROWS = 16, DOT = 12, GAP = 8, LED = ['#ff4433', '#3ddc62', '#ff
 const still = matchMedia('(prefers-reduced-motion: reduce)'), pen = $('led').getContext('2d');
 let strip = [], look = {}, tick = 0, lastStep = 0;
 function buildPreview() {
-  const f = form(); if (!f.text) f.text = 'HOLA';
-  const key = JSON.stringify([f.text, f.color, f.effect]); look.fast = f.fast;
+  let f = form(), dots = null;
+  if (!f.text) { const m = saved.find((x) => x.id === (picking ? picking[0] : showing[0])); if (m) { f = { text: m.text, effect: EFFECTS[m.effect] || 'left', fast: m.fast }; dots = m.colors; } else f.text = 'HOLA'; }
+  const key = JSON.stringify([f.text, f.color, f.effect, dots]); look.fast = f.fast;
   if (key === look.key) return;
   look = { key, effect: f.effect, fast: f.fast }; tick = 0; strip = [];
   const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), font = '700 15px Arial, Helvetica, sans-serif';
-  g.font = font; const chars = [...f.text], colors = colorsFor(f), widths = chars.map((x) => Math.ceil(g.measureText(x).width) + 1);
+  g.font = font; const chars = [...f.text], colors = dots ? dots.map((c) => c % 3) : colorsFor(f), widths = chars.map((x) => Math.ceil(g.measureText(x).width) + 1);
   c.width = Math.max(1, widths.reduce((a, b) => a + b, 0)); c.height = ROWS; g.font = font; g.textBaseline = 'alphabetic';
   let x = 0; const owner = [];
   chars.forEach((t, i) => { g.fillText(t, x, 13); for (let k = 0; k < widths[i]; k++) owner.push(colors[i]); x += widths[i]; });
