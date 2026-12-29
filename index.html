@@ -1,0 +1,327 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Letrero RSB-1612</title>
+<style>
+  :root { --bg:#f4f5f3; --card:#fff; --ink:#1c2420; --mute:#5b665f; --line:#d9ded9; --go:#1f6b4a; --bad:#a3261b; }
+  * { box-sizing:border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,"Segoe UI",sans-serif; }
+  main { max-width:640px; margin:0 auto; padding:24px 16px 48px; }
+  h1 { font-size:1.5rem; margin:0 0 16px; }
+  h2 { font-size:1.05rem; margin:0 0 12px; }
+  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
+  label { display:block; font-size:.9rem; color:var(--mute); }
+  input, select, textarea { width:100%; font:inherit; color:var(--ink); padding:9px 10px; border:1px solid #aab3ac; border-radius:7px; background:#fff; margin-top:4px; }
+  textarea { resize:vertical; min-height:70px; }
+  button { font:inherit; padding:9px 16px; border-radius:7px; border:1px solid #aab3ac; background:#fff; color:var(--ink); cursor:pointer; }
+  button.main { background:var(--go); border-color:var(--go); color:#fff; }
+  button:disabled { opacity:.45; cursor:not-allowed; }
+  :focus-visible { outline:3px solid #7db79b; outline-offset:2px; }
+  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:12px; margin:12px 0; }
+  .sign { background:#120d0b; border-radius:8px; padding:14px; margin-bottom:12px; font:700 1.5rem/1.2 Consolas,monospace; letter-spacing:.06em; white-space:pre; overflow-x:auto; min-height:58px; }
+  .c0 { color:#ff4a3a; } .c1 { color:#4be36a; } .c2 { color:#ffab2e; }
+  #status { margin:12px 0 0; font-weight:600; } #status.bad { color:var(--bad); } #status.ok { color:var(--go); }
+  ul { list-style:none; margin:12px 0 0; padding:0; } li { border-top:1px solid var(--line); }
+  li button { width:100%; border:0; text-align:left; border-radius:0; padding:10px 4px; background:none; overflow-wrap:anywhere; }
+  .hint { font-size:.88rem; color:var(--mute); margin:8px 0 0; }
+  pre { font-size:.78rem; max-height:220px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; margin:10px 0; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Letrero RSB-1612</h1>
+
+  <section>
+    <div class="row">
+      <label style="width:110px">Clave<input id="pass" value="000" inputmode="numeric" maxlength="3"></label>
+      <button class="main" id="connect">Conectar</button>
+      <button id="on" data-live disabled>Encender</button>
+      <button id="off" data-live disabled>Apagar</button>
+    </div>
+    <p id="status" role="status">Sin conexión</p>
+  </section>
+
+  <section>
+    <h2>Mensajes guardados</h2>
+    <button id="read" data-live disabled>Leer mensajes del letrero</button>
+    <ul id="list"></ul>
+    <p class="hint" id="listHint">Léelos antes de cambiar algo, para poder descargar una copia.</p>
+    <button id="backup" hidden>Descargar copia</button>
+  </section>
+
+  <section>
+    <h2>Mensaje nuevo</h2>
+    <div class="sign" id="preview" aria-hidden="true"></div>
+    <label>Texto <span id="count"></span><textarea id="text" maxlength="98">HOLA</textarea></label>
+    <div class="grid">
+      <label>Color<select id="color"><option value="red">Rojo</option><option value="green">Verde</option><option value="orange">Naranja</option><option value="mixed">Alternado</option></select></label>
+      <label>Entrada<select id="effect"><option value="left">Derecha a izquierda</option><option value="down">Hacia abajo</option><option value="up">Hacia arriba</option><option value="blink">Parpadeo</option></select></label>
+      <label>Velocidad<select id="speed"><option value="0">Lenta</option><option value="1">Rápida</option></select></label>
+      <label>Pausa (1 a 7)<input id="delay" type="number" min="1" max="7" value="1"></label>
+      <label>Posición (1 a 99)<input id="slot" type="number" min="1" max="99" value="1"></label>
+    </div>
+    <button class="main" id="send" data-live disabled>Guardar en el letrero</button>
+    <button id="show" data-live disabled>Mostrar solo este mensaje</button>
+    <p class="hint">Guardar reemplaza lo que haya en esa posición. "Mostrar solo este mensaje" cambia la lista de reproducción 1 para que contenga únicamente la posición elegida.</p>
+  </section>
+
+  <section>
+    <details><summary>Registro técnico</summary><pre id="log"></pre><button id="copy">Copiar registro</button></details>
+  </section>
+</main>
+<script>
+/* Royal Sovereign RSB-1612 packet format, read from the original Android app 7.1.4.
+   Every packet: 55 55 p1 p2 p3 CMD ... FF   (p1..p3 = passcode digits as numbers) */
+(function (root) {
+  const END = 0xff;
+  const CMD = { SET_POWER: 0x02, GET_POWER: 0x03, READ_MSG: 0x0b, SEND_MSG: 0x0d, SET_PLAYLIST: 0x0e, PLAY_PLAYLIST: 0x0f, READ_PLAYLIST: 0x31 };
+  const COLORS = { red: 0, green: 1, orange: 2 };
+  const EFFECTS = { left: 0, down: 1, up: 2, blink: 3 };
+  const MAX_TEXT = 98;
+  const PLAYLIST_SLOTS = 10;
+  const EMPTY_SLOT = 0xf0;
+
+  // Characters the sign stores outside plain ASCII, copied from the original app.
+  const SPECIAL = {
+    'À': 149, 'Â': 151, 'Ç': 159, 'È': 134, 'É': 132, 'Ê': 135, 'Ë': 133, 'Î': 165, 'Ï': 164, 'û': 142,
+    'Ö': 155, 'Ô': 157, 'Œ': 161, 'Ù': 144, 'Û': 145, 'Ü': 143, 'Ÿ': 163, 'à': 146, 'ä': 147, 'â': 148,
+    'ç': 158, 'ü': 140, 'é': 128, 'è': 130, 'ê': 129, 'ë': 131, 'î': 167, 'ö': 152, 'ô': 154, 'œ': 160,
+    'ù': 141, 'ï': 166, 'ÿ': 162, '£': 180, '€': 179, 'á': 168, 'Á': 169, 'í': 171, 'Í': 170, 'ó': 172,
+    'Ó': 173, 'ú': 174, 'Ú': 175, 'ñ': 176, 'Ñ': 177, '¿': 178, '¡': 181
+  };
+  const REVERSE = Object.fromEntries(Object.entries(SPECIAL).map(([c, b]) => [b, c]));
+
+  function charToByte(ch) {
+    if (Object.hasOwn(SPECIAL, ch)) return SPECIAL[ch];
+    const code = ch.codePointAt(0);
+    return code >= 0x20 && code <= 0x7e ? code : null;
+  }
+  const byteToChar = (b) => REVERSE[b] || (b >= 0x20 && b <= 0x7e ? String.fromCharCode(b) : '?');
+  const unsupported = (text) => [...new Set([...text].filter((c) => charToByte(c) === null))];
+
+  function header(pass) {
+    if (!/^\d{3}$/.test(pass)) throw new Error('La clave debe tener 3 dígitos.');
+    return [0x55, 0x55, ...[...pass].map(Number)];
+  }
+  function range(name, v, lo, hi) {
+    if (!Number.isInteger(v) || v < lo || v > hi) throw new Error(`${name} debe estar entre ${lo} y ${hi}.`);
+    return v;
+  }
+  function encodeText(text) {
+    const bad = unsupported(text);
+    if (bad.length) throw new Error('El letrero no admite: ' + bad.join(' '));
+    return [...text].map(charToByte);
+  }
+  const packet = (pass, ...body) => Uint8Array.from([...header(pass), ...body, END]);
+
+  const checkPass = (pass) => packet(pass);
+  const getPower = (pass) => packet(pass, CMD.GET_POWER);
+  const setPower = (pass, on) => packet(pass, CMD.SET_POWER, 0, on ? 1 : 0);
+  const readMessage = (pass, id) => packet(pass, CMD.READ_MSG, range('El mensaje', id, 1, 99));
+  const readPlaylist = (pass, id) => packet(pass, CMD.READ_PLAYLIST, range('La lista', id, 1, 99));
+  const playPlaylist = (pass, id) => packet(pass, CMD.PLAY_PLAYLIST, range('La lista', id, 1, 99));
+
+  function sendMessage(pass, { id, text, color = 'red', effect = 'left', fast = false, delay = 1 }) {
+    const chars = encodeText(text);
+    if (!chars.length) throw new Error('Escribe un mensaje.');
+    if (chars.length > MAX_TEXT) throw new Error(`Máximo ${MAX_TEXT} caracteres.`);
+    if (color !== 'mixed' && !Object.hasOwn(COLORS, color)) throw new Error('Color desconocido.');
+    if (!Object.hasOwn(EFFECTS, effect)) throw new Error('Efecto desconocido.');
+    const body = chars.flatMap((b, i) => [b, color === 'mixed' ? i % 3 : COLORS[color]]);
+    return packet(pass, CMD.SEND_MSG, range('El mensaje', id, 1, 99), chars.length, EFFECTS[effect],
+      fast ? 1 : 0, range('La pausa', delay, 1, 7), 0, ...body);
+  }
+  function setPlaylist(pass, id, title, ids) {
+    if (!ids.length || ids.length > PLAYLIST_SLOTS) throw new Error('Una lista lleva de 1 a 10 mensajes.');
+    const slots = Array.from({ length: PLAYLIST_SLOTS }, (_, i) => (i < ids.length ? range('El mensaje', ids[i], 1, 99) : EMPTY_SLOT));
+    return packet(pass, CMD.SET_PLAYLIST, range('La lista', id, 1, 99), 0, ...slots, ...encodeText(title));
+  }
+
+  // Replies. null = "nothing stored in that position".
+  function parseMessage(b) {
+    if (b[5] === CMD.SEND_MSG && b[6] === END) return null;
+    if (b.length < 13 || b.length < 13 + 2 * b[7]) throw new Error('Respuesta incompleta.');
+    let text = '';
+    const colors = [];
+    for (let i = 0; i < b[7]; i++) { text += byteToChar(b[12 + 2 * i]); colors.push(b[13 + 2 * i]); }
+    return { id: b[6], text, colors, effect: b[8], fast: b[9] === 1, delay: b[10] };
+  }
+  function parsePlaylist(b) {
+    if (b.length < 19 || b[6] === END || b[7] === 0) return null;
+    const ids = [...b.slice(8, 18)].filter((v) => v !== 0 && v !== EMPTY_SLOT);
+    return { id: b[6], count: b[7], ids, title: [...b.slice(18, -1)].map(byteToChar).join('') };
+  }
+
+  const api = { CMD, END, MAX_TEXT, SPECIAL, unsupported, checkPass, getPower, setPower, readMessage, readPlaylist, playPlaylist, sendMessage, setPlaylist, parseMessage, parsePlaylist };
+  if (typeof module !== 'undefined' && module.exports) module.exports = api; else root.RSB = api;
+})(typeof self !== 'undefined' ? self : this);
+</script>
+<script>
+const SERVICE = 'e7810a71-73ae-499d-8c15-faa9aef0c3f2';
+const CHARACTERISTIC = 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f';
+const REPLY_TIMEOUT = 3000;
+const IPHONE = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+const NO_BLUETOOTH = 'Este navegador no tiene Bluetooth web. ' + (IPHONE ? 'Abre esta página en la app gratuita Bluefy.' : 'Abre la página en Microsoft Edge o Chrome.');
+const $ = (id) => document.getElementById(id);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+const hex = (b) => [...b].map((v) => v.toString(16).padStart(2, '0')).join(' ');
+let device = null, ch = null, inbox = [], waiter = null, saved = [], playlist1 = null, readDone = false, busy = false;
+
+function log(line) { $('log').textContent += new Date().toLocaleTimeString() + '  ' + line + '\n'; }
+function status(text, cls = '') { $('status').textContent = text; $('status').className = cls; log('* ' + text); }
+function refresh() {
+  document.querySelectorAll('[data-live]').forEach((b) => { b.disabled = !ch || busy; });
+  $('connect').disabled = busy;
+  $('connect').textContent = ch ? 'Desconectar' : 'Conectar';
+}
+
+function onData(e) {
+  const v = e.target.value, part = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
+  log('< ' + hex(part));
+  inbox.push(...part);
+  if (inbox[inbox.length - 1] === RSB.END && waiter) { const w = waiter; waiter = null; w(Uint8Array.from(inbox)); inbox = []; }
+}
+// The original app takes any reply longer than one byte as a yes, except when reading data.
+let slow = false;
+async function command(bytes) {
+  const full = await exchange(bytes);
+  if (full) return full;
+  return inbox.length > 1 ? Uint8Array.from(inbox) : null;
+}
+async function exchange(bytes) {
+  const CHUNK = slow ? 1 : 20, CHUNK_GAP = slow ? 20 : 60;
+  inbox = [];
+  let timer;
+  const reply = new Promise((resolve) => { waiter = resolve; });
+  log('> ' + hex(bytes));
+  for (let i = 0; i < bytes.length; i += CHUNK) {
+    if (!ch) throw new Error('se perdió la conexión.');
+    const part = bytes.slice(i, i + CHUNK);
+    await (ch.writeValueWithResponse ? ch.writeValueWithResponse(part) : ch.writeValue(part));
+    await sleep(CHUNK_GAP);
+  }
+  const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(null), REPLY_TIMEOUT); });
+  const result = await Promise.race([reply, timeout]);
+  clearTimeout(timer); waiter = null;
+  if (!result) log('  (sin respuesta completa: ' + hex(inbox) + ')');
+  return result;
+}
+async function run(task) {
+  if (busy) return;
+  busy = true; refresh();
+  try { await task(); } catch (e) { if (e.name === 'NotFoundError' && !ch) status('No se eligió ningún letrero.'); else status('Error: ' + e.message, 'bad'); }
+  busy = false; refresh();
+}
+function dropped() { ch = null; status('El letrero se desconectó.', 'bad'); refresh(); }
+
+$('connect').onclick = () => run(async () => {
+  if (ch) { device.removeEventListener('gattserverdisconnected', dropped); device.gatt.disconnect(); ch = null; return status('Sin conexión'); }
+  if (!navigator.bluetooth) throw new Error(NO_BLUETOOTH);
+  RSB.checkPass($('pass').value);
+  device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'RG-BLE' }], optionalServices: [SERVICE] });
+  device.addEventListener('gattserverdisconnected', dropped);
+  status('Conectando...');
+  try {
+    const gatt = await device.gatt.connect();
+    const c = await (await gatt.getPrimaryService(SERVICE)).getCharacteristic(CHARACTERISTIC);
+    c.addEventListener('characteristicvaluechanged', onData);
+    await c.startNotifications();
+    ch = c;
+  } catch (e) { device.removeEventListener('gattserverdisconnected', dropped); device.gatt.disconnect(); throw new Error(e.message); }
+  log('propiedades: ' + ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].filter((k) => ch.properties && ch.properties[k]).join(', '));
+  let r = null;
+  for (const mode of [false, true]) {
+    slow = mode;
+    log(slow ? 'envío byte por byte, como la app' : 'envío normal');
+    r = await command(RSB.checkPass($('pass').value)) || await command(RSB.getPower($('pass').value));
+    if (r) break;
+  }
+  if (r) return status('Conectado y con respuesta del letrero', 'ok');
+  document.querySelector('details').open = true;
+  status('Conectado por Bluetooth, pero sin respuesta a la clave ' + $('pass').value + '. Copia el registro técnico de abajo.', 'bad');
+});
+
+$('read').onclick = () => run(async () => {
+  saved = []; playlist1 = null; readDone = false; renderList();
+  for (let id = 1; id <= 99; id++) {
+    status('Leyendo posición ' + id + '...');
+    const ask = () => exchange(RSB.readMessage($('pass').value, id));
+    const r = await ask() || await ask();
+    if (!r) throw new Error('la lectura se detuvo en la posición ' + id + '. La copia puede estar incompleta.');
+    const m = RSB.parseMessage(r);
+    if (!m || !m.text) break;
+    saved.push(m); renderList();
+  }
+  const p = await exchange(RSB.readPlaylist($('pass').value, 1));
+  playlist1 = p ? RSB.parsePlaylist(p) : null;
+  readDone = true;
+  $('slot').value = Math.min(saved.length + 1, 99);
+  renderList();
+  status('Mensajes leídos: ' + saved.length, 'ok');
+});
+function renderList() {
+  $('list').replaceChildren(...saved.map((m) => {
+    const li = document.createElement('li'), b = document.createElement('button');
+    b.textContent = m.id + '. ' + m.text;
+    b.onclick = () => { $('text').value = m.text; $('slot').value = m.id; $('speed').value = m.fast ? '1' : '0'; $('delay').value = Math.min(7, Math.max(1, m.delay)); $('effect').value = ['left', 'down', 'up', 'blink'][m.effect] || 'left'; preview(); };
+    li.append(b); return li;
+  }));
+  $('backup').hidden = !saved.length;
+  if (readDone) $('listHint').textContent = saved.length ? 'Toca uno para editarlo.' : 'El letrero no tiene mensajes guardados.';
+}
+$('backup').onclick = async () => {
+  if (IPHONE) {  // iPhone browsers handle file downloads badly: copy the text to paste it in Notes
+    const lines = saved.map((m) => m.id + '. ' + m.text).join('\n');
+    try { await navigator.clipboard.writeText(lines); status('Copia lista. Pégala en Notas.', 'ok'); } catch { prompt('Copia este texto:', lines); }
+    return;
+  }
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([JSON.stringify({ messages: saved, playlist1 }, null, 2)], { type: 'application/json' }));
+  a.download = 'letrero-copia.json'; a.click(); URL.revokeObjectURL(a.href);
+};
+
+const form = () => ({ id: Number($('slot').value), text: $('text').value, color: $('color').value, effect: $('effect').value, fast: $('speed').value === '1', delay: Number($('delay').value) });
+$('send').onclick = () => run(async () => {
+  const f = form(), bytes = RSB.sendMessage($('pass').value, f), old = saved.find((m) => m.id === f.id);
+  if (!readDone && !confirm('Todavía no has leído los mensajes del letrero. ¿Guardar en la posición ' + f.id + ' de todos modos?')) return;
+  if (old && !confirm('Vas a reemplazar "' + old.text + '". ¿Continuar?')) return;
+  status('Enviando...');
+  if (!await command(bytes)) throw new Error('el letrero no confirmó el mensaje.');
+  const r = await exchange(RSB.readMessage($('pass').value, f.id));
+  const back = r && RSB.parseMessage(r);
+  if (back && back.text === f.text) { saved = saved.filter((m) => m.id !== f.id).concat(back).sort((a, b) => a.id - b.id); renderList(); status('Guardado y comprobado en la posición ' + f.id, 'ok'); }
+  else status('El letrero respondió, pero no pude comprobar el texto guardado.', 'bad');
+});
+$('show').onclick = () => run(async () => {
+  const id = Number($('slot').value), pass = $('pass').value;
+  const set = RSB.setPlaylist(pass, 1, 'LISTA 1', [id]);
+  const before = playlist1 ? ' Ahora contiene los mensajes: ' + playlist1.ids.join(', ') + '.' : '';
+  if (!confirm('La lista 1 pasará a tener solo el mensaje ' + id + '.' + before + ' ¿Continuar?')) return;
+  if (!await command(set)) throw new Error('el letrero no confirmó la lista.');
+  if (!await command(RSB.playPlaylist(pass, 1))) throw new Error('el letrero no confirmó la reproducción.');
+  status('Orden aceptada. Mira si el letrero muestra el mensaje ' + id + '.', 'ok');
+});
+const power = (on) => run(async () => {
+  if (!await command(RSB.setPower($('pass').value, on))) throw new Error('el letrero no confirmó la orden.');
+  status(on ? 'Orden de encendido aceptada' : 'Orden de apagado aceptada', 'ok');
+});
+$('on').onclick = () => power(true);
+$('off').onclick = () => power(false);
+$('copy').onclick = () => navigator.clipboard.writeText($('log').textContent);
+
+function preview() {
+  const t = [...$('text').value], c = $('color').value;
+  $('preview').replaceChildren(...t.map((x, i) => { const s = document.createElement('span'); s.textContent = x; s.className = 'c' + (c === 'mixed' ? i % 3 : { red: 0, green: 1, orange: 2 }[c]); return s; }));
+  const bad = RSB.unsupported($('text').value);
+  $('count').textContent = '(' + t.length + ' de 98)' + (bad.length ? ' No admite: ' + bad.map((b) => (b === '\n' ? 'salto de línea' : b)).join(' ') : '');
+}
+$('text').oninput = $('color').onchange = preview;
+preview(); refresh();
+if (!navigator.bluetooth) status(NO_BLUETOOTH, 'bad');
+</script>
+</body>
+</html>
