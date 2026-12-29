@@ -2,77 +2,160 @@
 <html lang="es">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex">
-<title>Letrero RSB-1612</title>
+<meta name="theme-color" content="#14110f">
+<title>Letrero</title>
 <style>
-  :root { --bg:#f4f5f3; --card:#fff; --ink:#1c2420; --mute:#5b665f; --line:#d9ded9; --go:#1f6b4a; --bad:#a3261b; }
-  * { box-sizing:border-box; }
-  body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.5 system-ui,"Segoe UI",sans-serif; }
-  main { max-width:640px; margin:0 auto; padding:24px 16px 48px; }
-  h1 { font-size:1.5rem; margin:0 0 16px; }
-  h2 { font-size:1.05rem; margin:0 0 12px; }
-  section { background:var(--card); border:1px solid var(--line); border-radius:10px; padding:16px; margin-bottom:16px; }
-  label { display:block; font-size:.9rem; color:var(--mute); }
-  input, select, textarea { width:100%; font:inherit; color:var(--ink); padding:9px 10px; border:1px solid #aab3ac; border-radius:7px; background:#fff; margin-top:4px; }
-  textarea { resize:vertical; min-height:70px; }
-  button { font:inherit; padding:9px 16px; border-radius:7px; border:1px solid #aab3ac; background:#fff; color:var(--ink); cursor:pointer; }
-  button.main { background:var(--go); border-color:var(--go); color:#fff; }
-  button:disabled { opacity:.45; cursor:not-allowed; }
-  :focus-visible { outline:3px solid #7db79b; outline-offset:2px; }
-  .row { display:flex; gap:10px; flex-wrap:wrap; align-items:end; }
-  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(130px,1fr)); gap:12px; margin:12px 0; }
-  .sign { background:#120d0b; border-radius:8px; padding:14px; margin-bottom:12px; font:700 1.5rem/1.2 Consolas,monospace; letter-spacing:.06em; white-space:pre; overflow-x:auto; min-height:58px; }
-  .c0 { color:#ff4a3a; } .c1 { color:#4be36a; } .c2 { color:#ffab2e; }
-  #status { margin:12px 0 0; font-weight:600; } #status.bad { color:var(--bad); } #status.ok { color:var(--go); }
-  ul { list-style:none; margin:12px 0 0; padding:0; } li { border-top:1px solid var(--line); }
-  li button { width:100%; border:0; text-align:left; border-radius:0; padding:10px 4px; background:none; overflow-wrap:anywhere; }
-  .hint { font-size:.88rem; color:var(--mute); margin:8px 0 0; }
-  pre { font-size:.78rem; max-height:220px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; margin:10px 0; }
+  :root {
+    --bg:#eef0f2; --card:#fff; --ink:#16191d; --mute:#565e68; --line:#d5dade; --field:#838c96;
+    --main:#16191d; --on-main:#fff; --bad:#b3261e; --ok:#17683f; --ring:#1f6fd1;
+    --red:#ff4433; --green:#3ddc62; --orange:#ffa31f;
+    --s1:4px; --s2:8px; --s3:12px; --s4:16px; --s5:24px; --ease:cubic-bezier(.22,.61,.36,1);
+  }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#101215; --card:#1b1f24; --ink:#f1f3f5; --mute:#a5adb6; --line:#30363d; --field:#78818b; --main:#f1f3f5; --on-main:#16191d; --bad:#ff8a80; --ok:#6fdc9b; --ring:#7db4ff; }
+  }
+  * { box-sizing:border-box; -webkit-tap-highlight-color:transparent; }
+  [hidden] { display:none !important; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:17px/1.45 system-ui,-apple-system,"Segoe UI",sans-serif; padding-bottom:calc(150px + env(safe-area-inset-bottom)); }
+  button, input, textarea { font:inherit; color:inherit; }
+  button { cursor:pointer; touch-action:manipulation; }
+  :focus-visible { outline:3px solid var(--ring); outline-offset:2px; }
+
+  /* The sign stays in view while writing */
+  .top { position:sticky; top:0; z-index:2; background:#14110f; color:#f3efec; padding:calc(var(--s3) + env(safe-area-inset-top)) var(--s4) var(--s4); }
+  .bar, .top canvas { max-width:560px; margin:0 auto; }
+  .bar { display:flex; align-items:center; gap:var(--s3); min-height:44px; }
+  h1 { font-size:1.1rem; margin:0; }
+  #status { margin:0; font-size:.9rem; color:#bdb4ae; flex:1; }
+  #status::before { content:""; display:inline-block; width:9px; height:9px; border-radius:50%; background:#7d746e; margin-right:7px; }
+  #status.live::before { background:var(--green); }
+  .top canvas { display:block; width:100%; height:auto; margin-top:var(--s2); }
+  .switch { display:flex; align-items:center; gap:var(--s2); min-height:44px; background:none; border:0; padding:0; font-size:.9rem; color:#f3efec; }
+  .switch i { width:46px; height:28px; border-radius:14px; background:#655c56; padding:3px; transition:background-color .16s; }
+  .switch i::before { content:""; display:block; width:22px; height:22px; border-radius:50%; background:#fff; transition:transform .16s var(--ease); }
+  .switch[aria-checked=true] i { background:#24914a; } .switch[aria-checked=true] i::before { transform:translateX(18px); }
+  .switch:disabled { opacity:.6; }
+
+  main { max-width:560px; margin:0 auto; padding:var(--s4); }
+  section { background:var(--card); border-radius:14px; padding:var(--s2) var(--s4) var(--s4); margin-bottom:var(--s4); }
+  h2 { font-size:1rem; margin:0; }
+  .head { display:flex; align-items:center; justify-content:space-between; gap:var(--s2); min-height:44px; }
+  .link { background:none; border:0; min-height:44px; padding:0 var(--s2); margin-right:calc(-1*var(--s2)); font-weight:600; text-decoration:underline; text-underline-offset:3px; }
+  textarea { width:100%; min-height:84px; resize:none; font-size:1.2rem; padding:var(--s3); border:1px solid var(--field); border-radius:10px; background:var(--card); }
+  .under { display:flex; justify-content:space-between; gap:var(--s3); font-size:.88rem; color:var(--mute); margin:var(--s1) 0 0; }
+  #warn { color:var(--bad); }
+  fieldset { border:0; padding:0; margin:var(--s4) 0 0; min-width:0; }
+  legend, .name { font-size:.9rem; color:var(--mute); padding:0; margin-bottom:var(--s2); }
+  .opts { display:grid; grid-template-columns:repeat(4,1fr); gap:var(--s2); }
+  .opts.two { grid-template-columns:repeat(2,1fr); }
+  .opts label { position:relative; display:flex; flex-direction:column; align-items:center; justify-content:center; gap:5px; min-height:60px; padding:var(--s2) 2px; border:1px solid var(--field); border-radius:10px; font-size:.84rem; text-align:center; cursor:pointer; }
+  .opts.two label { min-height:48px; font-size:.95rem; }
+  .opts input { position:absolute; opacity:0; inset:0; width:100%; height:100%; margin:0; cursor:pointer; }
+  .opts label:has(:checked) { border-color:var(--ink); box-shadow:inset 0 0 0 1.5px var(--ink); font-weight:600; }
+  .opts label:has(:focus-visible) { outline:3px solid var(--ring); outline-offset:2px; }
+  .dot { width:22px; height:22px; border-radius:50%; background:var(--c); box-shadow:inset 0 0 0 1px rgba(0,0,0,.2); }
+  .opts svg { width:22px; height:22px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; stroke-linejoin:round; }
+
+  #list { list-style:none; margin:0; padding:0; }
+  #list li { display:flex; gap:var(--s2); align-items:center; padding:var(--s2) 0; border-top:1px solid var(--line); }
+  .msg { flex:1; min-width:0; min-height:48px; text-align:left; border:0; border-radius:8px; background:#14110f; color:#bdb4ae; padding:var(--s2) var(--s3); font-weight:700; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .c0 { color:var(--red); } .c1 { color:var(--green); } .c2 { color:var(--orange); }
+  li.current .msg { box-shadow:0 0 0 2px var(--card),0 0 0 4px var(--ink); }
+  .small { min-height:48px; min-width:92px; border:1px solid var(--field); border-radius:10px; background:none; font-size:.92rem; font-weight:600; }
+  .now { min-width:92px; text-align:center; font-size:.88rem; font-weight:600; color:var(--ok); }
+  .hint { font-size:.9rem; color:var(--mute); margin:0 0 var(--s2); }
+  summary { min-height:44px; display:flex; align-items:center; justify-content:space-between; font-weight:600; cursor:pointer; list-style:none; }
+  summary::-webkit-details-marker { display:none; } summary::after { content:"+"; font-size:1.4rem; font-weight:400; } details[open] > summary::after { content:"\2212"; }
+  .item { width:100%; min-height:48px; text-align:left; border:0; border-top:1px solid var(--line); background:none; padding:0; }
+  input[type=range] { width:100%; height:44px; margin:0; accent-color:var(--ink); }
+  pre { font-size:.75rem; max-height:220px; overflow:auto; white-space:pre-wrap; overflow-wrap:anywhere; margin:0; }
+
+  .dock { position:fixed; left:0; right:0; bottom:0; z-index:3; background:var(--card); border-top:1px solid var(--line); padding:var(--s3) var(--s4) calc(var(--s3) + env(safe-area-inset-bottom)); }
+  .dock > * { max-width:560px; margin-inline:auto; }
+  #notice { margin-top:0; margin-bottom:var(--s2); font-size:.95rem; } #notice.bad { color:var(--bad); } #notice.ok { color:var(--ok); font-weight:600; }
+  #notice:not([hidden]) { animation:in .18s var(--ease); }
+  .main { display:block; width:100%; min-height:54px; border:0; border-radius:12px; background:var(--main); color:var(--on-main); font-weight:700; font-size:1.05rem; transition:transform .12s, opacity .16s; }
+  .main:active, .small:active, .msg:active { transform:scale(.98); }
+  button:disabled { cursor:default; } .main:disabled, .small:disabled, .item:disabled { opacity:.5; }
+  .main.busy { opacity:.8; }
+
+  dialog { width:min(480px,calc(100% - 24px)); margin:auto auto calc(12px + env(safe-area-inset-bottom)); border:0; border-radius:18px; padding:var(--s5) var(--s4) var(--s4); background:var(--card); color:var(--ink); }
+  dialog::backdrop { background:rgba(0,0,0,.55); } dialog[open] { animation:up .2s var(--ease); }
+  dialog h2 { font-size:1.2rem; margin-bottom:var(--s2); } dialog p { margin:0 0 var(--s4); white-space:pre-line; overflow-wrap:anywhere; }
+  #sheetInput { width:100%; height:60px; text-align:center; font-size:1.7rem; letter-spacing:.4em; border:1px solid var(--field); border-radius:10px; background:var(--card); margin-bottom:var(--s4); }
+  dialog .small { width:100%; margin-top:var(--s2); }
+  @keyframes in { from { opacity:0; transform:translateY(4px); } } @keyframes up { from { opacity:0; transform:translateY(24px); } }
+  @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration:.01ms !important; transition-duration:.01ms !important; } }
+  @media (max-height:560px) { .top { position:static; } }
 </style>
 </head>
 <body>
-<main>
-  <h1>Letrero RSB-1612</h1>
-
-  <section>
-    <div class="row">
-      <label style="width:110px">Clave<input id="pass" value="000" inputmode="numeric" maxlength="3"></label>
-      <button class="main" id="connect">Conectar</button>
-      <button id="on" data-live disabled>Encender</button>
-      <button id="off" data-live disabled>Apagar</button>
-    </div>
+<header class="top">
+  <div class="bar">
+    <h1>Letrero</h1>
     <p id="status" role="status">Sin conexión</p>
+    <button class="switch" id="power" role="switch" aria-checked="true" hidden><span>Encendido</span><i aria-hidden="true"></i></button>
+  </div>
+  <canvas id="led" width="960" height="192" role="img" aria-label="Vista aproximada del letrero"></canvas>
+</header>
+
+<main>
+  <section>
+    <div class="head"><h2 id="mode">Mensaje nuevo</h2><button class="link" id="fresh" hidden>Escribir otro</button></div>
+    <textarea id="text" maxlength="98" rows="2" aria-labelledby="mode" aria-describedby="warn count" enterkeyhint="done" placeholder="Escribe tu mensaje"></textarea>
+    <p class="under"><span id="warn" role="alert"></span><span id="count"></span></p>
+    <fieldset><legend>Color</legend><div class="opts">
+      <label><input type="radio" name="color" value="red" checked><span class="dot" style="--c:var(--red)"></span>Rojo</label>
+      <label><input type="radio" name="color" value="green"><span class="dot" style="--c:var(--green)"></span>Verde</label>
+      <label><input type="radio" name="color" value="orange"><span class="dot" style="--c:var(--orange)"></span>Naranja</label>
+      <label><input type="radio" name="color" value="mixed"><span class="dot" style="--c:conic-gradient(var(--red) 0 33%,var(--green) 0 66%,var(--orange) 0)"></span>Mezcla</label>
+    </div></fieldset>
+    <fieldset><legend>Movimiento</legend><div class="opts">
+      <label><input type="radio" name="effect" value="left" checked><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m6-6-6 6 6 6"/></svg>Se desliza</label>
+      <label><input type="radio" name="effect" value="up"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20V4m-6 6 6-6 6 6"/></svg>Sube</label>
+      <label><input type="radio" name="effect" value="down"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4v16m-6-6 6 6 6-6"/></svg>Baja</label>
+      <label><input type="radio" name="effect" value="blink"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5"/></svg>Parpadea</label>
+    </div></fieldset>
+    <fieldset><legend>Velocidad</legend><div class="opts two">
+      <label><input type="radio" name="speed" value="0" checked>Lenta</label>
+      <label><input type="radio" name="speed" value="1">Rápida</label>
+    </div></fieldset>
   </section>
 
-  <section>
-    <h2>Mensajes guardados</h2>
-    <button id="read" data-live disabled>Leer mensajes del letrero</button>
+  <section id="savedBox" hidden>
+    <div class="head"><h2>Guardados en el letrero</h2></div>
+    <p class="hint" id="listHint"></p>
     <ul id="list"></ul>
-    <p class="hint" id="listHint">Léelos antes de cambiar algo, para poder descargar una copia.</p>
-    <button id="backup" hidden>Descargar copia</button>
   </section>
 
   <section>
-    <h2>Mensaje nuevo</h2>
-    <div class="sign" id="preview" aria-hidden="true"></div>
-    <label>Texto <span id="count"></span><textarea id="text" maxlength="98">HOLA</textarea></label>
-    <div class="grid">
-      <label>Color<select id="color"><option value="red">Rojo</option><option value="green">Verde</option><option value="orange">Naranja</option><option value="mixed">Alternado</option></select></label>
-      <label>Entrada<select id="effect"><option value="left">Derecha a izquierda</option><option value="down">Hacia abajo</option><option value="up">Hacia arriba</option><option value="blink">Parpadeo</option></select></label>
-      <label>Velocidad<select id="speed"><option value="0">Lenta</option><option value="1">Rápida</option></select></label>
-      <label>Pausa (1 a 7)<input id="delay" type="number" min="1" max="7" value="1"></label>
-      <label>Posición (1 a 99)<input id="slot" type="number" min="1" max="99" value="1"></label>
-    </div>
-    <button class="main" id="send" data-live disabled>Guardar en el letrero</button>
-    <button id="show" data-live disabled>Mostrar solo este mensaje</button>
-    <p class="hint">Guardar reemplaza lo que haya en esa posición. "Mostrar solo este mensaje" cambia la lista de reproducción 1 para que contenga únicamente la posición elegida.</p>
-  </section>
-
-  <section>
-    <details><summary>Registro técnico</summary><pre id="log"></pre><button id="copy">Copiar registro</button></details>
+    <details id="more"><summary>Ajustes</summary>
+      <label class="name" for="delay">Pausa entre pasadas: <output id="delayOut">1</output></label>
+      <input id="delay" type="range" min="1" max="7" value="1">
+      <button class="item" id="backup" hidden>Copiar los mensajes guardados</button>
+      <button class="item" id="passBtn">Clave que usa esta app</button>
+      <button class="item" id="leave" hidden>Desconectar</button>
+      <details id="tech"><summary>Registro técnico</summary><pre id="log"></pre><button class="item" id="copy">Copiar registro</button></details>
+    </details>
   </section>
 </main>
+
+<div class="dock">
+  <p id="notice" role="status" hidden></p>
+  <button class="main" id="go">Conectar al letrero</button>
+</div>
+
+<dialog id="sheet" aria-labelledby="sheetTitle">
+  <form method="dialog">
+    <h2 id="sheetTitle"></h2><p id="sheetBody"></p>
+    <input id="sheetInput" inputmode="numeric" pattern="[0-9]{3}" maxlength="3" autocomplete="off" aria-label="Clave de 3 dígitos">
+    <button class="main" id="sheetOk" value="ok"></button>
+    <button class="small" id="sheetNo" value="no" formnovalidate>Cancelar</button>
+  </form>
+</dialog>
+
 <script>
 /* Royal Sovereign RSB-1612 packet format, read from the original Android app 7.1.4.
    Every packet: 55 55 p1 p2 p3 CMD ... FF   (p1..p3 = passcode digits as numbers) */
@@ -165,20 +248,105 @@ const SERVICE = 'e7810a71-73ae-499d-8c15-faa9aef0c3f2';
 const CHARACTERISTIC = 'bef8d6c9-9c21-4c9e-b632-bd58c1009f9f';
 const REPLY_TIMEOUT = 3000;
 const IPHONE = /iPhone|iPad/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
-const NO_BLUETOOTH = 'Este navegador no tiene Bluetooth web. ' + (IPHONE ? 'Abre esta página en la app gratuita Bluefy.' : 'Abre la página en Microsoft Edge o Chrome.');
+const EFFECTS = ['left', 'down', 'up', 'blink'], COLORS = ['red', 'green', 'orange'];
 const $ = (id) => document.getElementById(id);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const hex = (b) => [...b].map((v) => v.toString(16).padStart(2, '0')).join(' ');
-let device = null, ch = null, inbox = [], waiter = null, saved = [], playlist1 = null, readDone = false, busy = false;
+const pick = (name) => document.querySelector(`[name=${name}]:checked`).value;
+const choose = (name, value) => { document.querySelector(`[name=${name}][value="${value}"]`).checked = true; };
+const store = { get(k) { try { return localStorage.getItem(k); } catch { return null; } }, set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode */ } } };
 
+let pass = /^\d{3}$/.test(store.get('letrero-clave')) ? store.get('letrero-clave') : '000';
+let device = null, ch = null, inbox = [], waiter = null, slow = false, busy = '';
+let saved = [], playlist1 = null, readDone = false, powerOn = true;
+let editing = null, showing = null;         // message being edited; message this app put on the sign
+const mine = new Set();                     // positions written in this visit: replaced without asking
+
+/* ---------- screen ---------- */
 function log(line) { $('log').textContent += new Date().toLocaleTimeString() + '  ' + line + '\n'; }
-function status(text, cls = '') { $('status').textContent = text; $('status').className = cls; log('* ' + text); }
+function notice(text = '', cls = '') {
+  $('notice').hidden = true; void $('notice').offsetWidth;
+  $('notice').textContent = text; $('notice').className = cls; $('notice').hidden = !text;
+  if (text) log('* ' + text);
+}
+function step(text) { busy = text; refresh(); }
 function refresh() {
-  document.querySelectorAll('[data-live]').forEach((b) => { b.disabled = !ch || busy; });
-  $('connect').disabled = busy;
-  $('connect').textContent = ch ? 'Desconectar' : 'Conectar';
+  const live = !!ch, ready = live && readDone;
+  $('status').textContent = live ? 'Conectado' : 'Sin conexión'; $('status').className = live ? 'live' : '';
+  $('go').textContent = busy || (!live ? (device ? 'Reconectar' : 'Conectar al letrero') : 'Mostrar en el letrero');
+  $('go').disabled = !!busy || (live && !valid()); $('go').classList.toggle('busy', !!busy);
+  $('power').hidden = !live; $('power').disabled = !!busy; $('power').setAttribute('aria-checked', powerOn);
+  $('power').firstElementChild.textContent = powerOn ? 'Encendido' : 'Apagado';
+  $('mode').textContent = editing ? 'Editando el mensaje ' + editing : 'Mensaje nuevo';
+  $('fresh').hidden = !editing; $('leave').hidden = !live; $('backup').hidden = !saved.length;
+  $('leave').disabled = $('passBtn').disabled = $('fresh').disabled = !!busy;
+  $('savedBox').hidden = !ready && !saved.length;
+  $('listHint').textContent = saved.length ? 'Toca un mensaje para editarlo.' : 'Todavía no hay mensajes. El primero que envíes quedará aquí.';
+  $('list').replaceChildren(...saved.map(row));
+}
+function row(m) {
+  const li = document.createElement('li'), b = document.createElement('button');
+  li.className = m.id === editing ? 'current' : '';
+  b.className = 'msg'; b.disabled = !!busy; b.setAttribute('aria-label', 'Editar: ' + m.text);
+  // One span per run of the same color
+  [...m.text].forEach((c, i) => {
+    const cls = 'c' + (m.colors[i] % 3), last = b.lastElementChild;
+    if (last && last.className === cls) last.textContent += c;
+    else { const s = document.createElement('span'); s.className = cls; s.textContent = c; b.append(s); }
+  });
+  b.onclick = () => edit(m);
+  li.append(b);
+  if (m.id === showing) { const s = document.createElement('span'); s.className = 'now'; s.textContent = 'En pantalla'; li.append(s); }
+  else {
+    const s = document.createElement('button'); s.className = 'small'; s.textContent = 'Mostrar'; s.disabled = !!busy || !ch;
+    s.setAttribute('aria-label', 'Mostrar: ' + m.text);
+    s.onclick = () => run('Enviando...', async () => { if (await okToShow(m.id)) { await show(m.id); notice('Listo. El letrero muestra "' + m.text + '".', 'ok'); } });
+    li.append(s);
+  }
+  return li;
+}
+function edit(m) {
+  editing = m.id; $('text').value = m.text; choose('color', colorOf(m)); choose('effect', EFFECTS[m.effect] || 'left');
+  choose('speed', m.fast ? '1' : '0'); $('delay').value = $('delayOut').textContent = Math.min(7, Math.max(1, m.delay));
+  notice(); changed(); scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'auto' : 'smooth' });
+}
+$('fresh').onclick = () => { editing = null; $('text').value = ''; notice(); changed(); $('text').focus(); };
+
+/** Bottom sheet. Resolves to true/false, or to the typed passcode/null when input is given. */
+function ask({ title, body, ok, input = null }) {
+  $('sheetTitle').textContent = title; $('sheetBody').textContent = body; $('sheetOk').textContent = ok;
+  $('sheetInput').hidden = input === null; $('sheetInput').required = input !== null; $('sheetInput').value = input || '';
+  if (!$('sheet').showModal) return Promise.resolve(input === null ? confirm(title + '\n\n' + body) : prompt(title + '\n\n' + body, input));
+  $('sheet').returnValue = 'no';
+  return new Promise((resolve) => {
+    $('sheet').onclose = () => { const yes = $('sheet').returnValue === 'ok'; resolve(input === null ? yes : yes ? $('sheetInput').value : null); };
+    $('sheet').showModal(); if (input !== null) $('sheetInput').select();
+  });
 }
 
+/* ---------- message being written ---------- */
+// The iPhone keyboard types curly quotes, long dashes and ellipses, which the sign does not have.
+const TIDY = { '\u201c': '"', '\u201d': '"', '\u2018': "'", '\u2019': "'", '\u2013': '-', '\u2014': '-', '\u2026': '...', '\u00a0': ' ', '\n': ' ', '\u00ab': '"', '\u00bb': '"' };
+const tidy = (t) => t.normalize('NFC').replace(/[\u201c\u201d\u2018\u2019\u2013\u2014\u2026\u00a0\n\u00ab\u00bb]/g, (c) => TIDY[c]);
+const form = () => ({ text: $('text').value.trim(), color: pick('color'), effect: pick('effect'), fast: pick('speed') === '1', delay: Number($('delay').value) });
+const colorsFor = (f) => [...f.text].map((_, i) => (f.color === 'mixed' ? i % 3 : COLORS.indexOf(f.color)));
+const colorOf = (m) => (m.colors.every((c) => c === m.colors[0]) && COLORS[m.colors[0]]) || 'mixed';
+const sameAs = (m, f) => m.text === f.text && EFFECTS[m.effect] === f.effect && m.fast === f.fast && m.delay === f.delay && m.colors.join() === colorsFor(f).join();
+function valid() { const t = $('text').value.trim(); return t && [...t].length <= RSB.MAX_TEXT && !RSB.unsupported(t).length; }
+function changed() {
+  const now = $('text').value, neat = tidy(now);
+  if (neat !== now) { const at = $('text').selectionStart + neat.length - now.length; $('text').value = neat; $('text').setSelectionRange(at, at); }
+  const bad = RSB.unsupported(neat), n = [...neat].length;
+  $('warn').textContent = bad.length ? 'El letrero no puede mostrar ' + bad.join(' ') : n > RSB.MAX_TEXT ? 'Quita ' + (n - RSB.MAX_TEXT) + ' caracteres' : '';
+  $('count').textContent = n + ' de ' + RSB.MAX_TEXT;
+  buildPreview(); refresh();
+}
+$('text').oninput = () => { notice(); changed(); };
+$('text').onkeydown = (e) => { if (e.key === 'Enter') { e.preventDefault(); $('text').blur(); } };
+document.querySelectorAll('.opts input').forEach((i) => { i.onchange = changed; });
+$('delay').oninput = () => { $('delayOut').textContent = $('delay').value; };
+
+/* ---------- Bluetooth ---------- */
 function onData(e) {
   const v = e.target.value, part = new Uint8Array(v.buffer, v.byteOffset, v.byteLength);
   log('< ' + hex(part));
@@ -186,23 +354,21 @@ function onData(e) {
   if (inbox[inbox.length - 1] === RSB.END && waiter) { const w = waiter; waiter = null; w(Uint8Array.from(inbox)); inbox = []; }
 }
 // The original app takes any reply longer than one byte as a yes, except when reading data.
-let slow = false;
 async function command(bytes) {
   const full = await exchange(bytes);
-  if (full) return full;
-  return inbox.length > 1 ? Uint8Array.from(inbox) : null;
+  return full || (inbox.length > 1 ? Uint8Array.from(inbox) : null);
 }
 async function exchange(bytes) {
-  const CHUNK = slow ? 1 : 20, CHUNK_GAP = slow ? 20 : 60;
+  const size = slow ? 1 : 20, gap = slow ? 20 : 60;
   inbox = [];
   let timer;
   const reply = new Promise((resolve) => { waiter = resolve; });
   log('> ' + hex(bytes));
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    if (!ch) throw new Error('se perdió la conexión.');
-    const part = bytes.slice(i, i + CHUNK);
+  for (let i = 0; i < bytes.length; i += size) {
+    if (!ch) throw new Error('Se perdió la conexión con el letrero.');
+    const part = bytes.slice(i, i + size);
     await (ch.writeValueWithResponse ? ch.writeValueWithResponse(part) : ch.writeValue(part));
-    await sleep(CHUNK_GAP);
+    await sleep(gap);
   }
   const timeout = new Promise((resolve) => { timer = setTimeout(() => resolve(null), REPLY_TIMEOUT); });
   const result = await Promise.race([reply, timeout]);
@@ -210,118 +376,163 @@ async function exchange(bytes) {
   if (!result) log('  (sin respuesta completa: ' + hex(inbox) + ')');
   return result;
 }
-async function run(task) {
+async function run(label, task) {
   if (busy) return;
-  busy = true; refresh();
-  try { await task(); } catch (e) { if (e.name === 'NotFoundError' && !ch) status('No se eligió ningún letrero.'); else status('Error: ' + e.message, 'bad'); }
-  busy = false; refresh();
+  notice(); step(label);
+  try { await task(); } catch (e) {
+    log('! ' + e.name + ': ' + e.message);
+    if (e.name === 'NotFoundError' || /cancel/i.test(e.message)) notice('No elegiste ningún letrero. Si no aparece, revisa que esté encendido y que ningún otro equipo lo esté usando.');
+    else notice(e.message, 'bad');
+  }
+  step('');
 }
-function dropped() { ch = null; status('El letrero se desconectó.', 'bad'); refresh(); }
+function forget() { ch = null; showing = null; }
+function dropped() { forget(); notice('El letrero se desconectó. Acércate y toca Reconectar.', 'bad'); refresh(); }
+function hangUp() { if (device) { device.removeEventListener('gattserverdisconnected', dropped); device.gatt.disconnect(); } forget(); }
 
-$('connect').onclick = () => run(async () => {
-  if (ch) { device.removeEventListener('gattserverdisconnected', dropped); device.gatt.disconnect(); ch = null; return status('Sin conexión'); }
-  if (!navigator.bluetooth) throw new Error(NO_BLUETOOTH);
-  RSB.checkPass($('pass').value);
-  device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'RG-BLE' }], optionalServices: [SERVICE] });
-  device.addEventListener('gattserverdisconnected', dropped);
-  status('Conectando...');
+async function connect() {
+  if (!navigator.bluetooth) {
+    if (!IPHONE) throw new Error('Este navegador no permite usar Bluetooth. Abre esta página en Microsoft Edge o Chrome.');
+    if (await ask({ title: 'Abre esta página en Bluefy', body: 'Safari no permite usar Bluetooth. Instala la app gratuita Bluefy y abre allí esta misma dirección:\n' + location.href, ok: 'Ver Bluefy en el App Store' })) location.href = 'https://apps.apple.com/app/bluefy-web-ble-browser/id1492822055';
+    return;
+  }
+  const known = !!device;
+  if (!known) device = await navigator.bluetooth.requestDevice({ filters: [{ namePrefix: 'RG-BLE' }], optionalServices: [SERVICE] });
+  device.removeEventListener('gattserverdisconnected', dropped); device.addEventListener('gattserverdisconnected', dropped);
   try {
     const gatt = await device.gatt.connect();
     const c = await (await gatt.getPrimaryService(SERVICE)).getCharacteristic(CHARACTERISTIC);
     c.addEventListener('characteristicvaluechanged', onData);
     await c.startNotifications();
     ch = c;
-  } catch (e) { device.removeEventListener('gattserverdisconnected', dropped); device.gatt.disconnect(); throw new Error(e.message); }
-  log('propiedades: ' + ['read', 'write', 'writeWithoutResponse', 'notify', 'indicate'].filter((k) => ch.properties && ch.properties[k]).join(', '));
-  let r = null;
-  for (const mode of [false, true]) {
-    slow = mode;
-    log(slow ? 'envío byte por byte, como la app' : 'envío normal');
-    r = await command(RSB.checkPass($('pass').value)) || await command(RSB.getPower($('pass').value));
-    if (r) break;
+  } catch (e) {
+    log('! ' + e.message); hangUp(); device = null;
+    throw new Error('No pude conectar. Acércate, revisa que el letrero esté encendido y que ningún otro equipo lo use, y vuelve a intentarlo.');
   }
-  if (r) return status('Conectado y con respuesta del letrero', 'ok');
-  document.querySelector('details').open = true;
-  status('Conectado por Bluetooth, pero sin respuesta a la clave ' + $('pass').value + '. Copia el registro técnico de abajo.', 'bad');
-});
-
-$('read').onclick = () => run(async () => {
-  saved = []; playlist1 = null; readDone = false; renderList();
+  while (!await login()) {
+    const typed = await ask({ title: 'El letrero no respondió', body: 'Quizá tiene otra clave. Usé ' + pass + '.\n\nSi no la sabes, mantén presionado el botón verde del letrero 5 segundos: la clave vuelve a 000 y los mensajes no se borran.', ok: 'Probar esta clave', input: pass });
+    if (typed === null) { hangUp(); return; }
+    pass = typed; step('Probando la clave...');
+  }
+  store.set('letrero-clave', pass);
+  const p = await exchange(RSB.getPower(pass));
+  powerOn = p && p.length > 8 ? p[7] === 1 : true;
+  await readAll();
+  notice('Conectado. ' + (valid() ? 'Toca Mostrar en el letrero para enviar tu mensaje.' : 'Escribe tu mensaje.'), 'ok');
+}
+async function login() {
+  for (const mode of [false, true]) {
+    slow = mode; log(slow ? 'envío byte por byte, como la app' : 'envío normal');
+    if (await command(RSB.checkPass(pass)) || await command(RSB.getPower(pass))) return true;
+  }
+  return false;
+}
+async function readAll() {
+  const found = []; readDone = false;
   for (let id = 1; id <= 99; id++) {
-    status('Leyendo posición ' + id + '...');
-    const ask = () => exchange(RSB.readMessage($('pass').value, id));
-    const r = await ask() || await ask();
-    if (!r) throw new Error('la lectura se detuvo en la posición ' + id + '. La copia puede estar incompleta.');
+    step('Leyendo mensajes... ' + id);
+    const again = () => exchange(RSB.readMessage(pass, id));
+    const r = await again() || await again();
+    if (!r) throw new Error('No pude leer todos los mensajes del letrero. Acércate y vuelve a intentarlo.');
     const m = RSB.parseMessage(r);
     if (!m || !m.text) break;
-    saved.push(m); renderList();
+    found.push(m);
   }
-  const p = await exchange(RSB.readPlaylist($('pass').value, 1));
-  playlist1 = p ? RSB.parsePlaylist(p) : null;
-  readDone = true;
-  $('slot').value = Math.min(saved.length + 1, 99);
-  renderList();
-  status('Mensajes leídos: ' + saved.length, 'ok');
-});
-function renderList() {
-  $('list').replaceChildren(...saved.map((m) => {
-    const li = document.createElement('li'), b = document.createElement('button');
-    b.textContent = m.id + '. ' + m.text;
-    b.onclick = () => { $('text').value = m.text; $('slot').value = m.id; $('speed').value = m.fast ? '1' : '0'; $('delay').value = Math.min(7, Math.max(1, m.delay)); $('effect').value = ['left', 'down', 'up', 'blink'][m.effect] || 'left'; preview(); };
-    li.append(b); return li;
-  }));
-  $('backup').hidden = !saved.length;
-  if (readDone) $('listHint').textContent = saved.length ? 'Toca uno para editarlo.' : 'El letrero no tiene mensajes guardados.';
+  const p = await exchange(RSB.readPlaylist(pass, 1));
+  saved = found; playlist1 = p ? RSB.parsePlaylist(p) : null; readDone = true;
+  if (editing > saved.length) editing = null;
 }
-$('backup').onclick = async () => {
-  if (IPHONE) {  // iPhone browsers handle file downloads badly: copy the text to paste it in Notes
-    const lines = saved.map((m) => m.id + '. ' + m.text).join('\n');
-    try { await navigator.clipboard.writeText(lines); status('Copia lista. Pégala en Notas.', 'ok'); } catch { prompt('Copia este texto:', lines); }
-    return;
+
+/* ---------- actions ---------- */
+const alternates = (id) => showing === null && playlist1 && playlist1.ids.some((x) => x !== id);
+const REST = 'El letrero dejará de alternar los otros mensajes. Seguirán guardados.';
+const okToShow = async (id) => !alternates(id) || ask({ title: '¿Mostrar solo este mensaje?', body: REST, ok: 'Mostrar solo este' });
+async function show(id) {
+  const title = (playlist1 && playlist1.title.trim()) || 'LISTA 1';
+  if (!await command(RSB.setPlaylist(pass, 1, title, [id])) || !await command(RSB.playPlaylist(pass, 1))) throw new Error('El mensaje está guardado, pero el letrero no confirmó que lo muestra. Vuelve a intentarlo.');
+  playlist1 = { id: 1, count: 1, ids: [id], title }; showing = id;
+  if (!powerOn) await setPower(true);
+}
+async function setPower(on) {
+  if (!await command(RSB.setPower(pass, on))) throw new Error('El letrero no confirmó la orden.');
+  powerOn = on;
+}
+async function send() {
+  const f = form();
+  if (!readDone) await readAll();                     // needed to know which position is free
+  const id = editing || saved.length + 1, old = saved.find((m) => m.id === id);
+  if (id > 99) throw new Error('El letrero está lleno. Toca un mensaje guardado y edítalo.');
+  const same = old && sameAs(old, f);
+  if (old && !same && !mine.has(id)) {
+    if (!await ask({ title: '¿Reemplazar este mensaje?', body: 'Ahora dice: "' + old.text + '"' + (alternates(id) ? '\n\n' + REST : ''), ok: 'Reemplazar y mostrar' })) return;
+  } else if (!await okToShow(id)) return;
+  step('Enviando...');
+  if (!same) {
+    if (!await command(RSB.sendMessage(pass, { id, ...f }))) throw new Error('El letrero no confirmó el mensaje. Vuelve a intentarlo.');
+    step('Comprobando...');
+    const r = await exchange(RSB.readMessage(pass, id)), back = r && RSB.parseMessage(r);
+    if (!back || back.text !== f.text) { readDone = false; throw new Error('No pude comprobar que el mensaje se guardó bien. Vuelve a intentarlo.'); }
+    saved = saved.filter((m) => m.id !== id).concat(back).sort((a, b) => a.id - b.id);
+    mine.add(id); editing = id;
   }
-  const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([JSON.stringify({ messages: saved, playlist1 }, null, 2)], { type: 'application/json' }));
-  a.download = 'letrero-copia.json'; a.click(); URL.revokeObjectURL(a.href);
+  await show(id);
+  notice('Listo. Ya está en el letrero.', 'ok');
+}
+$('go').onclick = () => { $('text').blur(); return ch ? run('Enviando...', send) : run(device ? 'Reconectando...' : 'Conectando...', connect); };
+$('power').onclick = () => run(powerOn ? 'Apagando...' : 'Encendiendo...', () => setPower(!powerOn));
+$('leave').onclick = () => { hangUp(); device = null; notice('Desconectado.'); refresh(); };
+$('passBtn').onclick = async () => {
+  const typed = await ask({ title: 'Clave que usa esta app', body: 'Debe ser la misma que tiene el letrero. Esto no cambia la clave del letrero.', ok: 'Usar esta clave', input: pass });
+  if (typed === null) return;
+  pass = typed; store.set('letrero-clave', pass); notice('Clave guardada en este equipo.', 'ok');
 };
+async function copyText(text, done) { try { await navigator.clipboard.writeText(text); notice(done, 'ok'); } catch { prompt('Copia este texto:', text); } }
+$('backup').onclick = () => copyText(saved.map((m) => m.id + '. ' + m.text).join('\n'), 'Mensajes copiados. Pégalos en Notas.');
+$('copy').onclick = () => copyText($('log').textContent, 'Registro copiado.');
 
-const form = () => ({ id: Number($('slot').value), text: $('text').value, color: $('color').value, effect: $('effect').value, fast: $('speed').value === '1', delay: Number($('delay').value) });
-$('send').onclick = () => run(async () => {
-  const f = form(), bytes = RSB.sendMessage($('pass').value, f), old = saved.find((m) => m.id === f.id);
-  if (!readDone && !confirm('Todavía no has leído los mensajes del letrero. ¿Guardar en la posición ' + f.id + ' de todos modos?')) return;
-  if (old && !confirm('Vas a reemplazar "' + old.text + '". ¿Continuar?')) return;
-  status('Enviando...');
-  if (!await command(bytes)) throw new Error('el letrero no confirmó el mensaje.');
-  const r = await exchange(RSB.readMessage($('pass').value, f.id));
-  const back = r && RSB.parseMessage(r);
-  if (back && back.text === f.text) { saved = saved.filter((m) => m.id !== f.id).concat(back).sort((a, b) => a.id - b.id); renderList(); status('Guardado y comprobado en la posición ' + f.id, 'ok'); }
-  else status('El letrero respondió, pero no pude comprobar el texto guardado.', 'bad');
-});
-$('show').onclick = () => run(async () => {
-  const id = Number($('slot').value), pass = $('pass').value;
-  const set = RSB.setPlaylist(pass, 1, 'LISTA 1', [id]);
-  const before = playlist1 ? ' Ahora contiene los mensajes: ' + playlist1.ids.join(', ') + '.' : '';
-  if (!confirm('La lista 1 pasará a tener solo el mensaje ' + id + '.' + before + ' ¿Continuar?')) return;
-  if (!await command(set)) throw new Error('el letrero no confirmó la lista.');
-  if (!await command(RSB.playPlaylist(pass, 1))) throw new Error('el letrero no confirmó la reproducción.');
-  status('Orden aceptada. Mira si el letrero muestra el mensaje ' + id + '.', 'ok');
-});
-const power = (on) => run(async () => {
-  if (!await command(RSB.setPower($('pass').value, on))) throw new Error('el letrero no confirmó la orden.');
-  status(on ? 'Orden de encendido aceptada' : 'Orden de apagado aceptada', 'ok');
-});
-$('on').onclick = () => power(true);
-$('off').onclick = () => power(false);
-$('copy').onclick = () => navigator.clipboard.writeText($('log').textContent);
-
-function preview() {
-  const t = [...$('text').value], c = $('color').value;
-  $('preview').replaceChildren(...t.map((x, i) => { const s = document.createElement('span'); s.textContent = x; s.className = 'c' + (c === 'mixed' ? i % 3 : { red: 0, green: 1, orange: 2 }[c]); return s; }));
-  const bad = RSB.unsupported($('text').value);
-  $('count').textContent = '(' + t.length + ' de 98)' + (bad.length ? ' No admite: ' + bad.map((b) => (b === '\n' ? 'salto de línea' : b)).join(' ') : '');
+/* ---------- LED preview: 80 x 16 dots ---------- */
+const COLS = 80, ROWS = 16, DOT = 12, GAP = 8, LED = ['#ff4433', '#3ddc62', '#ffa31f'];
+const still = matchMedia('(prefers-reduced-motion: reduce)'), pen = $('led').getContext('2d');
+let strip = [], look = {}, tick = 0, lastStep = 0;
+function buildPreview() {
+  const f = form(); if (!f.text) f.text = 'HOLA';
+  const key = JSON.stringify([f.text, f.color, f.effect]); look.fast = f.fast;
+  if (key === look.key) return;
+  look = { key, effect: f.effect, fast: f.fast }; tick = 0; strip = [];
+  const c = document.createElement('canvas'), g = c.getContext('2d', { willReadFrequently: true }), font = '700 15px Arial, Helvetica, sans-serif';
+  g.font = font; const chars = [...f.text], colors = colorsFor(f), widths = chars.map((x) => Math.ceil(g.measureText(x).width) + 1);
+  c.width = Math.max(1, widths.reduce((a, b) => a + b, 0)); c.height = ROWS; g.font = font; g.textBaseline = 'alphabetic';
+  let x = 0; const owner = [];
+  chars.forEach((t, i) => { g.fillText(t, x, 13); for (let k = 0; k < widths[i]; k++) owner.push(colors[i]); x += widths[i]; });
+  const px = g.getImageData(0, 0, c.width, ROWS).data;
+  for (let i = 0; i < c.width; i++) { const col = []; for (let y = 0; y < ROWS; y++) col.push(px[(y * c.width + i) * 4 + 3] > 110 ? owner[i] : -1); strip.push(col); }
+  draw();
 }
-$('text').oninput = $('color').onchange = preview;
-preview(); refresh();
-if (!navigator.bluetooth) status(NO_BLUETOOTH, 'bad');
+function draw() {
+  const n = strip.length, page = Math.ceil(n / COLS), fixed = still.matches || look.effect !== 'left';
+  let offset = 0, rise = 0, lit = true;
+  if (!fixed) { const span = n + COLS; offset = (tick % span) - COLS + (n <= COLS ? Math.floor((COLS + n) / 2) : COLS); if (offset >= n) offset -= span; }
+  else {
+    const span = 70, t = still.matches ? 40 : tick % span; offset = (still.matches ? 0 : Math.floor(tick / span) % page) * COLS;
+    if (n <= COLS) offset = -Math.floor((COLS - n) / 2);
+    if (look.effect === 'blink') lit = t % 20 < 12 || still.matches; else rise = Math.max(0, ROWS - t) * (look.effect === 'up' ? -1 : 1);
+  }
+  pen.fillStyle = '#14110f'; pen.fillRect(0, 0, 960, 192);
+  const groups = [[], [], [], []];
+  for (let x = 0; x < COLS; x++) { const col = strip[x + offset]; for (let y = 0; y < ROWS; y++) { const v = lit && col ? col[y + rise] ?? -1 : -1; groups[v < 0 ? 3 : v].push(x, y); } }
+  groups.forEach((g, i) => {
+    pen.fillStyle = LED[i] || '#2c2623'; pen.beginPath();
+    for (let k = 0; k < g.length; k += 2) { const cx = g[k] * DOT + 6, cy = g[k + 1] * DOT + 6; pen.moveTo(cx + GAP / 2, cy); pen.arc(cx, cy, GAP / 2 + (i < 3 ? .8 : 0), 0, 7); }
+    pen.fill();
+  });
+}
+function animate(now) {
+  if (!still.matches && now - lastStep >= (look.fast ? 24 : 48)) { lastStep = now; tick++; draw(); }
+  requestAnimationFrame(animate);
+}
+
+changed(); requestAnimationFrame(animate);
+if (!navigator.bluetooth) notice(IPHONE ? 'Para conectar, abre esta página en la app gratuita Bluefy.' : 'Para conectar, abre esta página en Microsoft Edge o Chrome.');
 </script>
 </body>
 </html>
